@@ -50,7 +50,8 @@ CATEGORIES = [
     {"name": "Informatique", "icon": "laptop", "is_clothing": False, "sort_order": 2},
     {"name": "Mode", "icon": "checkroom", "is_clothing": True, "sort_order": 3},
     {"name": "Maison", "icon": "home", "is_clothing": False, "sort_order": 4},
-    {"name": "Autres", "icon": "category", "is_clothing": False, "sort_order": 5},
+    {"name": "Électronique", "icon": "devices", "is_clothing": False, "sort_order": 5},
+    {"name": "Autres", "icon": "category", "is_clothing": False, "sort_order": 6},
 ]
 
 

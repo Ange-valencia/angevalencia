@@ -2,23 +2,28 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..core.dependencies import require_client
 from ..database import get_db
 from ..models import (City, CompanyServesCity, Notification, Order,
-                      OrderItem, OrderStatusHistory, Payment, Product,
-                      ProductSize, TransportCompany, User)
+                       OrderItem, OrderStatusHistory, Payment, Product,
+                       ProductColor, ProductSize, TransportCompany, User)
+from ..pricing import effective_price_xof
 from ..schemas import (OrderCreateIn, OrderOut, PayShippingOut,
                        ShippingPaymentIn)
 
 router = APIRouter()
 
+_PAYMENT_METHOD_LABELS = {"orange_money": "Orange Money", "wave": "Wave"}
+
 
 def _next_order_code(db: Session) -> str:
-    count = db.query(Order).count() + 1
-    return f"AV-{datetime.now().year}-{count:04d}"
+    """Numéro de commande unique (AV-AAAA-SEQ), séquence basée sur l'id max."""
+    last_id = db.query(func.max(Order.id)).scalar() or 0
+    return f"AV-{datetime.now().year}-{last_id + 1:04d}"
 
 
 def _companies_for_city(db: Session, city_id: int) -> list[TransportCompany]:
@@ -66,6 +71,17 @@ def _validate_size(db: Session, product: Product, size_label: str | None) -> Non
         raise HTTPException(400, "Ce produit ne propose pas de tailles")
 
 
+def _validate_color(db: Session, product: Product, color_label: str | None) -> None:
+    product_colors = db.query(ProductColor).filter(ProductColor.product_id == product.id).all()
+    if product_colors:
+        labels = [c.color_label for c in product_colors]
+        if color_label not in labels:
+            raise HTTPException(400, f"Couleur indisponible pour '{product.name}' "
+                                     f"(choisir : {', '.join(labels)})")
+    elif color_label:
+        raise HTTPException(400, "Ce produit ne propose pas de couleurs")
+
+
 def _create_notification(db: Session, user_id: int, order_id: int,
                          title: str, body: str | None = None,
                          ntype: str = "order_status") -> None:
@@ -83,6 +99,7 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
         if product is None or not product.is_active:
             raise HTTPException(400, "Produit introuvable")
         _validate_size(db, product, item.size_label)
+        _validate_color(db, product, item.color_label)
         if item.quantity < 1:
             raise HTTPException(400, "Quantité invalide")
         products.append(product)
@@ -102,14 +119,16 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
     db.flush()
 
     for item, product in zip(data.items, products):
-        line_total = product.price_xof * item.quantity
+        unit_price_xof = effective_price_xof(product)
+        line_total = unit_price_xof * item.quantity
         total += line_total
         db.add(OrderItem(
             order_id=order.id,
             product_id=product.id,
             product_name=product.name,
             size_label=item.size_label,
-            unit_price_xof=product.price_xof,
+            color_label=item.color_label,
+            unit_price_xof=unit_price_xof,
             quantity=item.quantity,
             line_total_xof=line_total,
         ))
@@ -121,10 +140,22 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
     db.add(OrderStatusHistory(order_id=order.id, status="commande_recue",
                               note="Commande reçue, en attente de confirmation du paiement"))
 
-    # Paiement 1 (produit) — paiement déclenché côté mobile, statut confirmé au webhook.
-    db.add(Payment(order_id=order.id, type="product", method=data.payment_method,
-                   amount_xof=total, status="pending",
-                   operator_transaction_id=data.operator_transaction_id))
+    # Paiement 1 (produit) — confirmé automatiquement dès le code de transaction
+    # saisi par le client (pas de validation manuelle côté admin).
+    payment = Payment(order_id=order.id, type="product", method=data.payment_method,
+                      amount_xof=total, status="pending",
+                      operator_transaction_id=data.operator_transaction_id)
+    db.add(payment)
+
+    if data.operator_transaction_id:
+        _confirm_product_payment(db, order, payment)
+        method_label = _PAYMENT_METHOD_LABELS.get(data.payment_method, data.payment_method)
+        _create_notification(
+            db, user.id, order.id, "Paiement confirmé",
+            f"Le paiement de {total:,} FCFA via {method_label} a été confirmé. "
+            f"Votre commande {order.code} est prise en charge.",
+            ntype="payment",
+        )
 
     _create_notification(
         db, user.id, order.id,
@@ -136,6 +167,17 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
     db.commit()
     db.refresh(order)
     return OrderOut.model_validate(order)
+
+
+def _confirm_product_payment(db: Session, order: Order, payment: Payment) -> None:
+    """Passe la commande au statut 'payee' sans validation manuelle (D5)."""
+    payment.status = "success"
+    payment.confirmed_at = datetime.now(timezone.utc)
+    order.paid_at = payment.confirmed_at
+    db.add(OrderStatusHistory(
+        order_id=order.id, status="payee",
+        note=f"Paiement confirmé automatiquement (code {payment.operator_transaction_id})",
+    ))
 
 
 @router.get("", response_model=list[OrderOut])

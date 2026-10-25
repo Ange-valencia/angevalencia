@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../theme.dart';
+import 'forgot_pin_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -16,6 +17,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _passwordCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
+  final _whatsappCtrl = TextEditingController();
   bool _registerMode = false;
   bool _obscurePin = true;
 
@@ -25,6 +27,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _passwordCtrl.dispose();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
+    _whatsappCtrl.dispose();
     super.dispose();
   }
 
@@ -38,10 +41,12 @@ class _AuthScreenState extends State<AuthScreen> {
     bool ok;
     if (_registerMode) {
       final identifier = _emailCtrl.text.trim();
+      final whatsapp = _whatsappCtrl.text.trim();
       ok = await auth.register(
         fullName: _nameCtrl.text.trim(),
         email: identifier.contains('@') ? identifier : null,
         phone: identifier.isNotEmpty && !identifier.contains('@') ? identifier : null,
+        whatsapp: whatsapp.isEmpty ? null : whatsapp,
         password: password,
       );
     } else {
@@ -137,6 +142,31 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ],
                   const SizedBox(height: 14),
+                  if (_registerMode) ...[
+                    TextField(
+                      controller: _whatsappCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Numéro WhatsApp (optionnel)',
+                        prefixIconConstraints: BoxConstraints(minWidth: 92),
+                        prefixIcon: Padding(
+                          padding: EdgeInsets.only(left: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.chat_outlined, size: 18),
+                              SizedBox(width: 6),
+                              Text('+225',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   TextField(
                     controller: _passwordCtrl,
                     obscureText: _obscurePin,
@@ -155,6 +185,19 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  if (!_registerMode)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () async {
+                          final result = await Navigator.of(context).push<String>(
+                              MaterialPageRoute(
+                                  builder: (_) => const ForgotPinScreen()));
+                          if (result != null) _snack(result);
+                        },
+                        child: const Text('Code oublié ?'),
+                      ),
+                    ),
                   Text(
                     'Livraison estimée à environ 2 mois depuis la Chine.\n'
                     'Récupération en compagnie de transport.',

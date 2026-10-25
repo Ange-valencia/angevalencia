@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -20,11 +21,11 @@ class ApiClient {
   final http.Client _client;
 
   static String get baseUrl {
-    if (kIsWeb) return const String.fromEnvironment('API_URL', defaultValue: 'https://angevalencia.vercel.app');
+    if (kIsWeb) return const String.fromEnvironment('API_URL', defaultValue: 'https://ravenia.duckdns.org');
     const fromEnv = String.fromEnvironment('API_URL');
     if (fromEnv.isNotEmpty) return fromEnv;
-    if (!Platform.isAndroid) return 'https://angevalencia.vercel.app';
-    return 'https://angevalencia.vercel.app';
+    if (!Platform.isAndroid) return 'https://ravenia.duckdns.org';
+    return 'https://ravenia.duckdns.org';
   }
 
   String? _token;
@@ -62,6 +63,30 @@ class ApiClient {
   Future<dynamic> delete(String path) async {
     final res = await _client.delete(_uri(path), headers: _headers);
     return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> uploadImage(Uint8List bytes,
+      {String filename = 'photo.jpg',
+      String contentType = 'image/jpeg'}) async {
+    final uri = Uri.parse('$baseUrl/api/admin/uploads');
+    final request = http.MultipartRequest('POST', uri)
+      ..headers['Authorization'] = 'Bearer $_token'
+      ..files.add(http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: MediaType.parse(contentType),
+      ));
+    final streamed = await request.send();
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
+    }
+    final body = _tryDecode(utf8.decode(res.bodyBytes));
+    final message = body is Map && body['detail'] != null
+        ? body['detail'].toString()
+        : 'Erreur serveur (${res.statusCode})';
+    throw ApiException(message, statusCode: res.statusCode);
   }
 
   dynamic _decode(http.Response res) {

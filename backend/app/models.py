@@ -10,8 +10,8 @@
 #                       payments.type = shipping (à l'arrivée).
 from datetime import datetime
 
-from sqlalchemy import (Boolean, DateTime, ForeignKey, Integer, String,
-                        Text, UniqueConstraint, func)
+from sqlalchemy import (Boolean, DateTime, ForeignKey, Integer, LargeBinary,
+                        String, Text, UniqueConstraint, func)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -30,6 +30,7 @@ class User(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    whatsapp_number: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     full_name: Mapped[str] = mapped_column(String(150))
     password_hash: Mapped[str] = mapped_column(String(255))
 
@@ -95,6 +96,7 @@ class Product(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), index=True)
+    subcategory: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     price_xof: Mapped[int] = mapped_column(Integer)  # prix en FCFA
@@ -104,6 +106,7 @@ class Product(Base, TimestampMixin):
     is_flash_offer: Mapped[bool] = mapped_column(Boolean, default=False)
     flash_discount_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
     flash_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    promo_price_xof: Mapped[int | None] = mapped_column(Integer, nullable=True)  # prix réduit permanent (promo)
     is_popular: Mapped[bool] = mapped_column(Boolean, default=False)
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -114,6 +117,9 @@ class Product(Base, TimestampMixin):
         cascade="all, delete-orphan")
     sizes: Mapped[list["ProductSize"]] = relationship(
         back_populates="product", order_by="ProductSize.position",
+        cascade="all, delete-orphan")
+    colors: Mapped[list["ProductColor"]] = relationship(
+        back_populates="product", order_by="ProductColor.position",
         cascade="all, delete-orphan")
 
 
@@ -139,6 +145,34 @@ class ProductSize(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
 
     product: Mapped[Product] = relationship(back_populates="sizes")
+
+
+class ProductColor(Base):
+    """Couleurs disponibles — pas de stock par couleur."""
+    __tablename__ = "product_colors"
+    __table_args__ = (UniqueConstraint("product_id", "color_label"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    color_label: Mapped[str] = mapped_column(String(20))  # Noir, Rouge, Bleu, Vert...
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    product: Mapped[Product] = relationship(back_populates="colors")
+
+
+class Review(Base, TimestampMixin):
+    """Avis client (1 à 5 étoiles + commentaire) — réservé aux acheteurs réels."""
+    __tablename__ = "reviews"
+    __table_args__ = (UniqueConstraint("product_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    rating: Mapped[int] = mapped_column(Integer)  # 1..5
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    product: Mapped[Product] = relationship()
+    user: Mapped[User] = relationship()
 
 
 # ---------------------------------------------------------------- commandes
@@ -183,6 +217,7 @@ class OrderItem(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     product_name: Mapped[str] = mapped_column(String(200))      # copie (prix figé)
     size_label: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    color_label: Mapped[str | None] = mapped_column(String(20), nullable=True)
     unit_price_xof: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(Integer)
     line_total_xof: Mapped[int] = mapped_column(Integer)
@@ -232,6 +267,39 @@ class Notification(Base, TimestampMixin):
 
     user: Mapped[User] = relationship(back_populates="notifications")
     order: Mapped[Order | None] = relationship(back_populates="notifications")
+
+
+# ---------------------------------------------------------------- médias
+class Media(Base, TimestampMixin):
+    """Image uploadée par l'admin, stockée en base (FS Vercel éphémère)."""
+    __tablename__ = "media"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mimetype: Mapped[str] = mapped_column(String(60), default="image/jpeg")
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# ---------------------------------------------------------------- code oublié
+class PinResetRequest(Base, TimestampMixin):
+    """Demande « code oublié » (mot de passe PIN à 4 chiffres).
+
+    Le code de réinitialisation (6 chiffres) est généré côté serveur puis
+    transmis manuellement au client via WhatsApp par l'équipe AngeValencia.
+    L'envoi se fait hors de l'app ; l'admin le voit dans l'espace admin.
+    """
+    __tablename__ = "pin_reset_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"),
+                                                index=True, nullable=True)
+    full_name: Mapped[str] = mapped_column(String(150))  # nom du client (copie)
+    whatsapp: Mapped[str] = mapped_column(String(20), index=True)
+    code: Mapped[str] = mapped_column(String(10))  # code temporaire à envoyer
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    # pending|resolved|cancelled
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User | None] = relationship()
 
 
 # ---------------------------------------------------------------- configuration

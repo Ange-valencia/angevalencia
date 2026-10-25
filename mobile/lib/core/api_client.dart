@@ -1,6 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -20,11 +18,10 @@ class ApiClient {
   final http.Client _client;
 
   static String get baseUrl {
-    if (kIsWeb) return const String.fromEnvironment('API_URL', defaultValue: 'http://localhost:8001');
+    if (kIsWeb) return const String.fromEnvironment('API_URL', defaultValue: 'https://ravenia.duckdns.org');
     const fromEnv = String.fromEnvironment('API_URL');
     if (fromEnv.isNotEmpty) return fromEnv;
-    if (!Platform.isAndroid) return 'http://localhost:8001';
-    return 'http://10.0.2.2:8001'; // émulateur Android → hôte
+    return 'https://ravenia.duckdns.org';
   }
 
   String? _token;

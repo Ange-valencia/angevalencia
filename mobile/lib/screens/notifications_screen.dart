@@ -6,21 +6,37 @@ import '../models.dart';
 import '../theme.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.notifications});
-
-  final List<AppNotification> notifications;
+  const NotificationsScreen({super.key});
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  late List<AppNotification> _items;
+  List<AppNotification> _items = const [];
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _items = List.of(widget.notifications);
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final api = context.read<ApiClient>();
+      final json = await api.get('/notifications');
+      if (!mounted) return;
+      setState(() {
+        _items = (json as List).map((n) => AppNotification.fromJson(n)).toList();
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _markRead(AppNotification n) async {
@@ -50,10 +66,42 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
-      body: _items.isEmpty
-          ? const Center(child: Text('Aucune notification pour le moment'))
-          : ListView.separated(
+      appBar: AppBar(
+        title: const Text('Notifications'),
+        actions: [
+          IconButton(
+            tooltip: 'Recharger',
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading && _items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _items.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('$_error'),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: _load, child: const Text('Réessayer')),
+          ],
+        ),
+      );
+    }
+    if (_items.isEmpty) {
+      return const Center(child: Text('Aucune notification pour le moment'));
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: _items.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),

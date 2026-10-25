@@ -25,40 +25,70 @@ class ProductCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _image(),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(product.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  if (product.isFlashActive) ...[
-                    Text(formatXof(product.priceXof),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(product.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.textMuted,
-                            decoration: TextDecoration.lineThrough)),
-                    Text(formatXof(product.priceEligible),
-                        style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.orangeDark)),
-                  ] else
-                    Text(formatXof(product.priceXof),
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary)),
-                  const SizedBox(height: 4),
-                  Row(children: [
-                    const Icon(Icons.schedule, size: 12, color: AppColors.textMuted),
-                    const SizedBox(width: 3),
-                    Text(product.deliveryDelayText,
-                        style:
-                            const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  ]),
-                ],
+                            fontSize: 13, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    if (product.hasDiscount) ...[
+                      Text(formatXof(product.priceXof),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textMuted,
+                              decoration: TextDecoration.lineThrough)),
+                      Text(formatXof(product.priceEligible),
+                          style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.orangeDark)),
+                    ] else
+                      Text(formatXof(product.priceXof),
+                          style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary)),
+                    const Spacer(),
+                    if (!compact) ...[
+                      Row(children: [
+                        const Icon(Icons.schedule,
+                            size: 12, color: AppColors.textMuted),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(product.deliveryDelayText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppColors.textMuted)),
+                        ),
+                      ]),
+                      const SizedBox(height: 6),
+                    ] else
+                      const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      height: compact ? 26 : 32,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: Size(0, compact ? 26 : 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: TextStyle(
+                              fontSize: compact ? 11 : 13,
+                              fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: onTap,
+                        child: const Text('Achetez'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -69,7 +99,7 @@ class ProductCard extends StatelessWidget {
 
   Widget _image() {
     return SizedBox(
-      height: compact ? 110 : 140,
+      height: compact ? 80 : 118,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
@@ -78,6 +108,8 @@ class ProductCard extends StatelessWidget {
             Image.network(
               product.images.first,
               fit: BoxFit.cover,
+              cacheWidth: 280,
+              filterQuality: FilterQuality.low,
               errorBuilder: (_, _, _) => const _ImageFallback(),
             )
           else

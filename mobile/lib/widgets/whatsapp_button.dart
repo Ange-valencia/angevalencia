@@ -8,12 +8,27 @@ class WhatsAppButton extends StatelessWidget {
   final double bottom;
   final double right;
 
-  static const _url = 'https://wa.me/225711129225';
+  static const _phone = '2250711129225';
 
-  Future<void> _open() async {
-    final uri = Uri.parse(_url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+  Future<void> _open(BuildContext context) async {
+    final text = Uri.encodeComponent(
+        'Bonjour AngeValencia, je vous contacte depuis l\'application.');
+    final candidates = [
+      Uri.parse('https://wa.me/$_phone?text=$text'),
+      Uri.parse('https://api.whatsapp.com/send?phone=$_phone&text=$text'),
+    ];
+    for (final uri in candidates) {
+      try {
+        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      } catch (_) {
+        // tente l'URL suivante
+      }
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Impossible d\'ouvrir WhatsApp sur cet appareil.')));
     }
   }
 
@@ -25,7 +40,7 @@ class WhatsAppButton extends StatelessWidget {
       child: FloatingActionButton(
         heroTag: 'whatsapp',
         backgroundColor: const Color(0xFF25D366),
-        onPressed: _open,
+        onPressed: () => _open(context),
         tooltip: 'Contacter le service client sur WhatsApp',
         child: const SizedBox(
           width: 30,

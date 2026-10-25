@@ -15,6 +15,7 @@ class ProductsScreen extends StatefulWidget {
 
 class _ProductsScreenState extends State<ProductsScreen> {
   late Future<(List<Product>, List<Category>)> _future;
+  List<Category> _categories = const [];
 
   @override
   void initState() {
@@ -30,6 +31,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final categories = (await api.get('/admin/categories') as List)
         .map((c) => Category.fromJson(c))
         .toList();
+    _categories = categories;
     return (products, categories);
   }
 
@@ -75,7 +77,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final created = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(builder: (_) => const ProductFormScreen()),
+            MaterialPageRoute(
+                builder: (_) => ProductFormScreen(categories: _categories)),
           );
           if (created == true) _reload();
         },
@@ -132,6 +135,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
                     '${formatXof(p.priceXof)} · ${_categoryName(categories, p.categoryId)}'
+                    '${p.subcategory != null ? ' › ${p.subcategory}' : ''}'
                     '${p.isActive ? '' : ' · (inactif)'}',
                     style: const TextStyle(fontSize: 12),
                   ),

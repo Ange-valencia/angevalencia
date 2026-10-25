@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -22,9 +23,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final TextEditingController _deliveryCtrl;
   late final List<TextEditingController> _imageCtrls;
   late final List<TextEditingController> _sizeCtrls;
+  late final List<TextEditingController> _colorCtrls;
+  late final List<bool> _uploading;
 
   late int? _categoryId;
+  late String? _subcategory;
   late bool _isFlash;
+  late bool _isPromo;
+  late final TextEditingController _promoCtrl;
   late int _flashPct;
   DateTime? _flashEnds;
   late bool _isPopular;
@@ -46,12 +52,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         .map((u) => TextEditingController(text: u))
         .toList();
     if (_imageCtrls.length > 5) _imageCtrls.removeRange(5, _imageCtrls.length);
+    _uploading = List.generate(_imageCtrls.length, (_) => false);
     _sizeCtrls = ((p != null && p.sizes.isNotEmpty) ? p.sizes : const ['M', 'L', 'XL'])
         .take(6)
         .map((s) => TextEditingController(text: s))
         .toList();
+    _colorCtrls = ((p != null && p.colors.isNotEmpty) ? p.colors : const [''])
+        .take(8)
+        .map((c) => TextEditingController(text: c))
+        .toList();
     _categoryId = p?.categoryId ?? widget.categories.firstOrNull?.id;
+    _subcategory = p?.subcategory;
     _isFlash = p?.isFlashOffer ?? false;
+    _isPromo = p?.hasPromo ?? false;
+    _promoCtrl = TextEditingController(text: p?.promoPriceXof?.toString() ?? '');
     _flashPct = p?.flashDiscountPct ?? 20;
     _flashEnds = p?.flashEndsAt;
     _isPopular = p?.isPopular ?? false;
@@ -70,6 +84,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     for (final c in _sizeCtrls) {
       c.dispose();
     }
+    for (final c in _colorCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -85,6 +102,28 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         _flashEnds = DateTime(date.year, date.month, date.day, 23, 59, 59));
   }
 
+  Future<void> _pickImage(int index) async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 82,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _uploading[index] = true);
+    final api = context.read<ApiClient>();
+    try {
+      final bytes = await picked.readAsBytes();
+      final res = await api.uploadImage(bytes,
+          filename: 'produit_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      _imageCtrls[index].text = res['url'] as String;
+    } catch (e) {
+      if (mounted) _snack('Échec de l’envoi : $e');
+    } finally {
+      if (mounted) setState(() => _uploading[index] = false);
+    }
+  }
+
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
     final priceText = _priceCtrl.text.replaceAll(' ', '').replaceAll(',', '.');
@@ -93,15 +132,30 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _snack('Renseigne au moins le nom et un prix valide');
       return;
     }
+    if (widget.categories.isEmpty) {
+      _snack('Crée d\'abord une catégorie dans « Catégories » du menu');
+      return;
+    }
+    if (_categoryId == null) {
+      _snack('Choisis la catégorie de ce produit');
+      return;
+    }
+    if (_isFlash && (_flashEnds == null || _flashPct < 1 || _flashPct > 90)) {
+      _snack('Offre flash : choisis la réduction % et une date de fin');
+      return;
+    }
     final images = _imageCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
     final sizes = _sizeCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
+    final colors = _colorCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
 
     final product = Product(
       id: widget.product?.id ?? 0,
       categoryId: _categoryId,
+      subcategory: _subcategory,
       name: name,
       description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
       priceXof: price,
+      promoPriceXof: _isPromo ? int.tryParse(_promoCtrl.text.trim()) : null,
       deliveryDelayText: _deliveryCtrl.text.trim().isEmpty ? '~2 mois' : _deliveryCtrl.text.trim(),
       isFlashOffer: _isFlash,
       flashDiscountPct: _flashPct,
@@ -110,6 +164,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       isActive: _isActive,
       images: images,
       sizes: sizes,
+      colors: colors,
     );
 
     setState(() => _loading = true);
@@ -132,6 +187,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   void _snack(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+  /// Sous-catégories disponibles pour la catégorie sélectionnée.
+  List<String> _subcategoryOptions(int? categoryId) {
+    if (categoryId == null) return const [];
+    final cat = widget.categories.where((c) => c.id == categoryId).firstOrNull;
+    return cat?.subcategories ?? const [];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -170,9 +232,29 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             items: widget.categories
                 .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
                 .toList(),
-            onChanged: (v) => setState(() => _categoryId = v),
+            onChanged: (v) => setState(() {
+              _categoryId = v;
+              if (_subcategory != null &&
+                  _subcategoryOptions(v).contains(_subcategory) == false) {
+                _subcategory = null;
+              }
+            }),
           ),
           const SizedBox(height: 12),
+          if (_subcategoryOptions(_categoryId).isNotEmpty) ...[
+            DropdownButtonFormField<String?>(
+              initialValue: _subcategory,
+              decoration: const InputDecoration(labelText: 'Sous-catégorie'),
+              items: [
+                const DropdownMenuItem<String?>(
+                    value: null, child: Text('Aucune (rattachée au menu parent)')),
+                ..._subcategoryOptions(_categoryId).map((s) =>
+                    DropdownMenuItem(value: s, child: Text(s))),
+              ],
+              onChanged: (v) => setState(() => _subcategory = v),
+            ),
+            const SizedBox(height: 12),
+          ],
           TextField(
             controller: _priceCtrl,
             keyboardType: TextInputType.number,
@@ -211,7 +293,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Offre Flash'),
-            subtitle: Text(_isFlash ? '-$_flashPct% en vitrine' : 'Activer l’offre flash'),
+            subtitle: Text(_isFlash
+                ? (_flashEnds == null
+                    ? 'Choisis la réduction % et la date de fin'
+                    : '-$_flashPct% en vitrine jusqu\'au ${_flashEnds!.day}/${_flashEnds!.month}')
+                : 'Activer l\'offre flash (réduction + date de fin)'),
             value: _isFlash,
             onChanged: (v) => setState(() => _isFlash = v),
           ),
@@ -254,32 +340,109 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 ),
               ),
           ],
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Offre Promo'),
+            subtitle: Text(_isPromo
+                ? 'Visibilité « Promo » active — prix barré en vitrine'
+                : 'Boutique à part sur l’accueil (carrousel Promo)'),
+            value: _isPromo,
+            onChanged: (v) => setState(() => _isPromo = v),
+          ),
+          if (_isPromo)
+            TextField(
+              controller: _promoCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                  labelText: 'Prix promo (FCFA) *',
+                  hintText: 'moins que le prix de base'),
+            ),
           const Divider(height: 32),
-          Text('Photos (URLs)',
+          Text('Photos',
               style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ..._imageCtrls.asMap().entries.map((e) => Row(
+          const SizedBox(height: 2),
+          const Text(
+            'Touche la miniature ou l’icône galerie pour choisir une image.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 12),
+          ..._imageCtrls.asMap().entries.map((e) {
+            final index = e.key;
+            final ctrl = e.value;
+            final url = ctrl.text.trim();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: e.value,
-                      decoration: InputDecoration(
-                        labelText: 'Image ${e.key + 1}',
-                        hintText: 'https://…',
-                        prefixIcon: const Icon(Icons.link),
+                  GestureDetector(
+                    onTap: _uploading[index]
+                        ? null
+                        : () => _pickImage(index),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        color: Colors.black12,
+                        child: url.isNotEmpty
+                            ? Image.network(
+                                url,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    const Icon(Icons.broken_image_outlined,
+                                        color: Colors.grey),
+                              )
+                            : (_uploading[index]
+                                ? const Padding(
+                                    padding: EdgeInsets.all(15),
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.add_a_photo_outlined,
+                                    color: Colors.grey)),
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: ctrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Image ${index + 1}',
+                        hintText: 'https://…',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Choisir dans la galerie',
+                    onPressed: _uploading[index]
+                        ? null
+                        : () => _pickImage(index),
+                    icon: _uploading[index]
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2))
+                        : const Icon(Icons.photo_library_outlined),
                   ),
                   if (_imageCtrls.length > 1)
                     IconButton(
                       icon: const Icon(Icons.remove_circle_outline,
                           color: Colors.red),
                       onPressed: () => setState(() {
-                        _imageCtrls.removeAt(e.key);
+                        _uploading.removeAt(index);
+                        _imageCtrls.removeAt(index);
                       }),
                     ),
                 ],
-              )),
+              ),
+            );
+          }),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -287,6 +450,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   ? null
                   : () => setState(() {
                         _imageCtrls.add(TextEditingController());
+                        _uploading.add(false);
                       }),
               icon: const Icon(Icons.add),
               label: const Text('Ajouter une image'),
@@ -324,6 +488,40 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                       }),
               icon: const Icon(Icons.add),
               label: const Text('Ajouter une taille'),
+            ),
+          ),
+          const Divider(height: 24),
+          Text('Couleurs disponibles',
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          ..._colorCtrls.asMap().entries.map((e) => Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: e.value,
+                      decoration: InputDecoration(
+                          labelText: 'Couleur ${e.key + 1}', hintText: 'Noir'),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline,
+                        color: Colors.red),
+                    onPressed: () => setState(() {
+                      _colorCtrls.removeAt(e.key);
+                    }),
+                  ),
+                ],
+              )),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _colorCtrls.length >= 8
+                  ? null
+                  : () => setState(() {
+                        _colorCtrls.add(TextEditingController());
+                      }),
+              icon: const Icon(Icons.add),
+              label: const Text('Ajouter une couleur'),
             ),
           ),
         ],

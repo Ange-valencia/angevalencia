@@ -1,0 +1,203 @@
+"""Amorçage automatique de la base au démarrage (hébergement permanent).
+
+Idempotent : ne crée que les lignes absentes (catégories, utilisateurs,
+transport, configuration des paiements).
+
+Usage : appelé depuis app/main.py au lancement.
+
+Note : aucun produit n'est créé ici. Les produits de démonstration ont été
+retirés (ils réapparaissaient après suppression à chaque redémarrage).
+"""
+from sqlalchemy.orm import Session
+
+from .database import SessionLocal
+from .models import (Category, City, CompanyServesCity, PaymentConfig,
+                     TransportCompany, User)
+
+COMPANIES = {
+    "UTB": {
+        "priority": 1,
+        "cities": [
+            "Abidjan", "Bouaké", "Yamoussoukro", "Daloa", "Gagnoa", "San-Pédro",
+            "Soubré", "Sassandra", "Man", "Korhogo", "Ferkessédougou", "Dimbokro",
+            "Tiébissou", "Béoumi", "Bouaflé", "Bonon", "Gonaté", "Duékoué",
+            "Divo", "Méagui", "Yabayo",
+        ],
+    },
+    "CTE": {
+        "priority": 2,
+        "cities": [
+            "Abidjan", "Abengourou", "Bondoukou", "Bouna", "Bouaflé", "Bouaké",
+            "Daoukro", "Mankono", "Séguéla", "Tanda", "Tiébissou", "Yamoussoukro",
+        ],
+    },
+    "SBTA": {
+        "priority": 3,
+        "cities": [
+            "Abidjan", "Agboville", "Daloa", "Diégonéfla", "Divo", "Gagnoa",
+            "Issia", "Méagui", "Oumé", "San-Pédro", "Soubré", "Abengourou",
+            "Bondoukou", "Vavoua", "Tiassalé",
+        ],
+    },
+}
+
+CATEGORIES = [
+    {"name": "Téléphones", "icon": "smartphone", "is_clothing": False, "sort_order": 1},
+    {"name": "Informatique", "icon": "laptop", "is_clothing": False, "sort_order": 2},
+    {"name": "Mode", "icon": "checkroom", "is_clothing": True, "sort_order": 3},
+    {"name": "Maison", "icon": "home", "is_clothing": False, "sort_order": 4},
+    {"name": "Électronique", "icon": "devices", "is_clothing": False, "sort_order": 5},
+    {"name": "Autres", "icon": "category", "is_clothing": False, "sort_order": 6},
+]
+
+
+def seed_transport(db: Session) -> None:
+    city_names = sorted({
+        city for data in COMPANIES.values() for city in data["cities"]
+    })
+    for name in city_names:
+        if not db.query(City).filter(City.name == name).first():
+            db.add(City(name=name))
+    db.flush()
+
+    for name, data in COMPANIES.items():
+        company = db.query(TransportCompany).filter(TransportCompany.name == name).first()
+        if company is None:
+            company = TransportCompany(name=name, priority=data["priority"])
+            db.add(company)
+        else:
+            company.priority = data["priority"]
+            company.is_active = True
+        db.flush()
+
+        for city_name in data["cities"]:
+            city = db.query(City).filter(City.name == city_name).first()
+            if city is None:
+                continue
+            link = db.query(CompanyServesCity).filter(
+                CompanyServesCity.company_id == company.id,
+                CompanyServesCity.city_id == city.id,
+            ).first()
+            if link is None:
+                db.add(CompanyServesCity(company_id=company.id, city_id=city.id))
+
+
+def seed_categories(db: Session) -> None:
+    for cat in CATEGORIES:
+        existing = db.query(Category).filter(Category.name == cat["name"]).first()
+        if existing is None:
+            db.add(Category(**cat))
+        else:
+            existing.icon = cat["icon"]
+            existing.is_clothing = cat["is_clothing"]
+            existing.sort_order = cat["sort_order"]
+    db.flush()
+
+
+USERS = [
+    dict(role="admin", email=None, phone="+2250102030405",
+         full_name="AngeValencia",
+         password_hash="$2b$12$nXtzeaqUlzgqMUn1sNaMs.edNtYhhXG15VYuqTgX4NnnpFfJMCjHW"),
+    dict(role="client", email=None, phone="+2250708091011",
+         full_name="Awa Kouadio",
+         password_hash="$2b$12$v1jkfT.HvlUS2J.x3Hfb5OIVs0fqBvxq7.a0Bbfd1dJt12oW2YriW"),
+]
+
+
+def seed_users(db: Session) -> None:
+    for data in USERS:
+        if db.query(User).filter(User.phone == data["phone"]).first():
+            continue
+        db.add(User(
+            full_name=data["full_name"],
+            phone=data["phone"],
+            email=data["email"],
+            password_hash=data["password_hash"],
+            role=data["role"],
+            status="validated",
+        ))
+
+
+def seed_payment_config(db: Session) -> None:
+    config = db.get(PaymentConfig, 1)
+    if config is None:
+        db.add(PaymentConfig(
+            id=1,
+            orange_money_number="0711129225",
+            wave_number="0769381947",
+            instructions="Envoyez le montant exact puis saisissez le code SMS reçu.",
+        ))
+
+
+def _migrate(db: Session) -> None:
+    """Ajoute les colonnes manquantes aux tables déjà existantes en base
+    (create_all ne modifie pas les tables existantes)."""
+    from sqlalchemy import inspect, text
+    existing = {c["name"] for c in inspect(db.get_bind()).get_columns("products")}
+    if "subcategory" not in existing:
+        try:
+            db.execute(text("ALTER TABLE products ADD COLUMN subcategory VARCHAR(80)"))
+            db.commit()
+        except Exception:
+            db.rollback()
+    if "promo_price_xof" not in existing:
+        try:
+            db.execute(text("ALTER TABLE products ADD COLUMN promo_price_xof INTEGER"))
+            db.commit()
+        except Exception:
+            db.rollback()
+    try:
+        db.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_products_subcategory "
+            "ON products (subcategory)"))
+        db.commit()
+    except Exception:
+        db.rollback()
+    try:
+        db.execute(text("ALTER TABLE users ADD COLUMN whatsapp_number VARCHAR(20)"))
+        db.commit()
+    except Exception:
+        db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+    db.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_whatsapp_number "
+        "ON users (whatsapp_number)"))
+    db.commit()
+    existing_oi = {c["name"] for c in inspect(db.get_bind()).get_columns("order_items")}
+    if "color_label" not in existing_oi:
+        try:
+            db.execute(text("ALTER TABLE order_items ADD COLUMN color_label VARCHAR(20)"))
+            db.commit()
+        except Exception:
+            db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+
+
+def backfill_subcategories(db: Session) -> None:
+    """Reclasse les produits créés avant l'ajout des sous-catégories
+    (best-effort par mots-clés du nom). Les sans correspondance restent
+    visibles sous leur catégorie et sont à étiqueter depuis l'admin."""
+    from .models import Product
+    from .subcategories import guess_subcategory
+    unset = db.query(Product).filter(Product.subcategory.is_(None)).all()
+    changed = False
+    for p in unset:
+        category_name = p.category.name if p.category else None
+        guessed = guess_subcategory(category_name, p.name)
+        if guessed:
+            p.subcategory = guessed
+            changed = True
+    if changed:
+        db.commit()
+
+
+def bootstrap() -> None:
+    db = SessionLocal()
+    try:
+        _migrate(db)
+        seed_transport(db)
+        seed_categories(db)
+        seed_users(db)
+        seed_payment_config(db)
+        backfill_subcategories(db)
+        db.commit()
+    finally:
+        db.close()

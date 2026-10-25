@@ -33,7 +33,10 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     setState(() => _loading = true);
     try {
-      await context.read<AdminAuth>().login(identifier, password);
+      final auth = context.read<AdminAuth>();
+      await auth.login(identifier, password);
+      auth.touch();
+      auth.startIdleTimer();
     } catch (e) {
       if (mounted) _snack('$e');
     } finally {

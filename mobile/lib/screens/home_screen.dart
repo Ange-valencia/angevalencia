@@ -1,14 +1,14 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/catalog_seed.dart';
 import '../models.dart';
 import '../theme.dart';
-import '../widgets/category_icon.dart';
 import '../widgets/product_card.dart';
-import 'categories_screen.dart';
 import 'notifications_screen.dart';
 import 'product_detail_screen.dart';
 import 'product_list_screen.dart';
@@ -17,83 +17,149 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<HomeScreen> createState() => HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  late Future<(List<Category>, List<Product>)> _future;
+class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  List<Category> _categories = const [];
+  List<Product> _products = const [];
+  List<Product> _gridProducts = const [];
+  bool _loading = true;
+  String? _error;
+  Timer? _refreshTimer;
+  bool _appActive = true;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+    _startAutoRefresh();
   }
 
-  Future<(List<Category>, List<Product>)> _load() async {
-    final api = context.read<ApiClient>();
-    final categories = (await api.get('/catalog/categories') as List)
-        .map((c) => Category.fromJson(c))
-        .toList();
-    final products = (await api.get('/catalog/products') as List)
-        .map((p) => Product.fromJson(p))
-        .toList();
-    return (categories, products);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
-  void _refresh() => setState(() => _future = _load());
+  /// Recharge le catalogue (retour sur l'onglet Accueil) sans spinner.
+  Future<void> refreshCatalog() => _load(silent: true);
+
+  /// Rafraîchit en arrière-plan toutes les 3 minutes (app au premier plan).
+  void _startAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!mounted || !_appActive) return;
+      _load(silent: true);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _appActive = true;
+      // Nouvelle ouverture de l'app → nouvelle graine : le catalogue général
+      // sera de nouveau mélangé (prochains écrans catégories/recherche).
+      CatalogSeed.rotate();
+      _startAutoRefresh();
+      _load(silent: true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _appActive = false;
+      _refreshTimer?.cancel();
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final api = context.read<ApiClient>();
+      final categories = (await api.get('/catalog/categories') as List)
+          .map((c) => Category.fromJson(c))
+          .toList();
+      final products = (await api.get('/catalog/products') as List)
+          .map((p) => Product.fromJson(p))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _categories = categories;
+        _products = products;
+        // La grille de la page d'accueil est mélangée aléatoirement à chaque
+        // ouverture de l'application : la graine est régénérée à chaque retour
+        // au premier plan (CatalogSeed.rotate), puis utilisée ici pour déterminer
+        // l'ordre. Les sections Flash et Promo continuent d'utiliser _products
+        // dans leur ordre d'origine (id décroissant).
+        _gridProducts = List<Product>.from(products)
+          ..shuffle(Random(CatalogSeed.value));
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      // En rafraîchissement silencieux : on garde les données déjà affichées.
+      if (!silent) {
+        setState(() {
+          _error = '$e';
+          _loading = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async => _refresh(),
-          child: FutureBuilder<(List<Category>, List<Product>)>(
-            future: _future,
-            builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snap.hasError) {
-                return _ErrorView(
-                  message: '${snap.error}',
-                  onRetry: _refresh,
-                );
-              }
-              final (categories, products) =
-                  snap.data ?? (const <Category>[], const <Product>[]);
-              return ListView(
+    final scrollable = _loading
+        ? const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 12),
+                Text('Chargement...',
+                    style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
+              ],
+            ),
+          )
+        : _error != null
+            ? _ErrorView(message: _error!, onRetry: _load)
+            : ListView(
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
-                  const _HomeHeader(),
-                  _PromoCarousel(products: products),
-                  _SectionTitle(
-                    'Catégories',
-                    action: _SeeAllLink(
-                      onTap: () =>
-                          Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => const CategoriesScreen(),
-                      )),
+                  Builder(
+                    builder: (ctx) => _HomeHeader(
+                      products: _products,
+                      onMenu: () => Scaffold.of(ctx).openDrawer(),
                     ),
                   ),
-                  _CategoriesRow(categories: categories),
-                  _FlashSection(products: products),
+                  _FlashSection(products: _products),
                   _SectionTitle('Produits populaires'),
-                  _PopularGrid(products: products, all: products),
+                  _PopularGrid(products: _products, all: _gridProducts),
                 ],
               );
-            },
-          ),
-        ),
+
+    return Scaffold(
+      drawer: _CategoryDrawer(categories: _categories),
+      body: SafeArea(
+        child: RefreshIndicator(onRefresh: _load, child: scrollable),
       ),
     );
   }
 }
 
-/// En-tête : logo Ange (orange) Valencia (noir), cloche de notification
-/// et barre de recherche.
+/// En-tête : icône menu (☰), logo Ange (orange) Valencia (noir), cloche de
+/// notification et barre de recherche.
 class _HomeHeader extends StatefulWidget {
-  const _HomeHeader();
+  const _HomeHeader({required this.products, required this.onMenu});
+
+  final List<Product> products;
+  final VoidCallback onMenu;
 
   @override
   State<_HomeHeader> createState() => _HomeHeaderState();
@@ -102,17 +168,52 @@ class _HomeHeader extends StatefulWidget {
 class _HomeHeaderState extends State<_HomeHeader> {
   final _searchCtrl = TextEditingController();
   List<AppNotification> _notifications = const [];
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
+    _searchCtrl.addListener(_onSearchChanged);
     _loadNotifications();
   }
 
   @override
   void dispose() {
+    _searchCtrl.removeListener(_onSearchChanged);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged() {
+    if (_searchCtrl.text == _query) return;
+    setState(() => _query = _searchCtrl.text);
+  }
+
+  /// Suggestions = noms de produits déjà enregistrés contenant la saisie,
+  /// recalculées à chaque frappe (temps réel, sans appel réseau).
+  List<String> get _suggestions {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final seen = <String>{};
+    final names = <String>[];
+    for (final p in widget.products) {
+      final name = p.name.trim();
+      if (name.toLowerCase().contains(q)) {
+        if (seen.add(name)) names.add(name);
+        if (names.length >= 8) break;
+      }
+    }
+    return names;
+  }
+
+  void _goSearch(String value) {
+    final q = value.trim();
+    if (q.isEmpty) return;
+    _searchCtrl.clear();
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ProductListScreen(query: q, title: 'Recherche'),
+    ));
   }
 
   Future<void> _loadNotifications() async {
@@ -127,14 +228,6 @@ class _HomeHeaderState extends State<_HomeHeader> {
     } catch (_) {}
   }
 
-  void _search(String value) {
-    if (value.trim().isEmpty) return;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) =>
-          ProductListScreen(query: value.trim(), title: 'Recherche'),
-    ));
-  }
-
   @override
   Widget build(BuildContext context) {
     final unread = _notifications.where((n) => !n.isRead).length;
@@ -146,6 +239,12 @@ class _HomeHeaderState extends State<_HomeHeader> {
         children: [
           Row(
             children: [
+              IconButton(
+                onPressed: widget.onMenu,
+                icon: const Icon(Icons.menu,
+                    color: AppColors.textPrimary, size: 26),
+                tooltip: 'Catégories',
+              ),
               Expanded(
                 child: RichText(
                   text: const TextSpan(
@@ -164,10 +263,12 @@ class _HomeHeaderState extends State<_HomeHeader> {
                 ),
               ),
               IconButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) =>
-                      NotificationsScreen(notifications: _notifications),
-                )),
+                onPressed: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const NotificationsScreen(),
+                  ));
+                  _loadNotifications();
+                },
                 icon: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -202,7 +303,8 @@ class _HomeHeaderState extends State<_HomeHeader> {
           TextField(
             controller: _searchCtrl,
             textInputAction: TextInputAction.search,
-            onSubmitted: _search,
+            onChanged: (_) => _onSearchChanged(),
+            onSubmitted: _goSearch,
             decoration: InputDecoration(
               hintText: 'Rechercher un produit, une marque...',
               hintStyle:
@@ -218,237 +320,58 @@ class _HomeHeaderState extends State<_HomeHeader> {
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Carrousel promo basé sur les images produits, avec points de pagination.
-class _PromoCarousel extends StatefulWidget {
-  const _PromoCarousel({required this.products});
-
-  final List<Product> products;
-
-  @override
-  State<_PromoCarousel> createState() => _PromoCarouselState();
-}
-
-class _PromoCarouselState extends State<_PromoCarousel> {
-  late final PageController _controller;
-  late final List<Product> _slides;
-  Timer? _timer;
-  int _current = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _slides = widget.products.where((p) => p.images.isNotEmpty).take(5).toList();
-    _controller = PageController();
-    if (_slides.length > 1) {
-      _timer = Timer.periodic(const Duration(seconds: 4), (_) => _next());
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _next() {
-    if (!_controller.hasClients || _slides.isEmpty) return;
-    final next = (_current + 1) % _slides.length;
-    _controller.animateToPage(next,
-        duration: const Duration(milliseconds: 450), curve: Curves.easeOut);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_slides.isEmpty) return const _BannerFallback();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 168,
-            child: PageView.builder(
-              controller: _controller,
-              itemCount: _slides.length,
-              onPageChanged: (i) => setState(() => _current = i),
-              itemBuilder: (context, index) =>
-                  _PromoSlide(product: _slides[index]),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < _slides.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == _current ? 20 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: i == _current ? AppColors.orange : AppColors.beigeDark,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PromoSlide extends StatelessWidget {
-  const _PromoSlide({required this.product});
-
-  final Product product;
-
-  @override
-  Widget build(BuildContext context) {
-    void open() => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ProductDetailScreen(product: product)));
-
-    return GestureDetector(
-      onTap: open,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1F1A12), AppColors.black],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (product.images.isNotEmpty)
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: 150,
-                child: Image.network(
-                  product.images.first,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      const Color(0xFF16130E).withValues(alpha: 0.92),
-                      Colors.transparent,
-                    ],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text('PROMO',
-                      style: TextStyle(
-                          color: Color(0xFFFFD54F),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 2)),
-                  const SizedBox(height: 6),
-                  Text(
-                    product.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(formatXof(product.priceEligible),
-                      style: const TextStyle(
-                          color: AppColors.orange,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 10),
-                  Material(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(22),
-                      onTap: open,
-                      child: const Padding(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                        child: Text('Voir',
-                            style: TextStyle(
-                                color: AppColors.orangeDark,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          if (_suggestions.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _SearchSuggestions(names: _suggestions, onSelect: _goSearch),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// Bannière statique affichée si aucun produit n'a d'image.
-class _BannerFallback extends StatelessWidget {
-  const _BannerFallback();
+/// Suggestions d'autocomplétion affichées sous la barre de recherche.
+class _SearchSuggestions extends StatelessWidget {
+  const _SearchSuggestions({required this.names, required this.onSelect});
+
+  final List<String> names;
+  final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.orange, AppColors.orangeDark],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
+        color: AppColors.beigeLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.beigeDark, width: 0.8),
       ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text('MODE ACHETER EN LIGNE',
-              style: TextStyle(
-                  color: Colors.white, fontSize: 12, letterSpacing: 1.5)),
-          SizedBox(height: 8),
-          Text('La Chine, à portée de main',
-              style: TextStyle(
-                  color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
-          SizedBox(height: 4),
-          Text(
-              'Livraison ~2 mois · Récupération en compagnie de transport',
-              style: TextStyle(color: Colors.white70, fontSize: 13)),
+          for (var i = 0; i < names.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.beigeDark),
+            ListTile(
+              dense: true,
+              leading:
+                  const Icon(Icons.search, size: 20, color: AppColors.textMuted),
+              title: Text(
+                names[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+              ),
+              onTap: () => onSelect(names[i]),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _ErrorView extends StatelessWidget {
+  class _ErrorView extends StatelessWidget {
   const _ErrorView({required this.message, required this.onRetry});
 
   final String message;
@@ -478,102 +401,183 @@ class _ErrorView extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title, {this.action});
+  const _SectionTitle(this.title);
 
   final String title;
-  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 12, 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary)),
-          ?action,
-        ],
-      ),
+      child: Text(title,
+          style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary)),
     );
   }
 }
 
-class _SeeAllLink extends StatelessWidget {
-  const _SeeAllLink({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.orange,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        minimumSize: const Size(0, 32),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Voir tout', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          Icon(Icons.arrow_forward_ios, size: 12),
-        ],
-      ),
-    );
+/// Les sous-catégories viennent du backend (champ `subcategories` de chaque
+/// catégorie — source de vérité unique). Chaque sous-catégorie filtre
+/// réellement les produits (`subcategory` renvoyé à l'API).
+IconData _categoryIcon(String? icon) {
+  switch (icon) {
+    case 'smartphone':
+      return Icons.smartphone;
+    case 'laptop':
+      return Icons.laptop_mac;
+    case 'checkroom':
+      return Icons.checkroom;
+    case 'home':
+      return Icons.home_outlined;
+    case 'home_work':
+      return Icons.home_work_outlined;
+    case 'devices':
+      return Icons.devices_other;
+    case 'watch':
+      return Icons.watch_outlined;
+    case 'perfume':
+      return Icons.spa_outlined;
+    case 'shopping_bag':
+      return Icons.shopping_bag_outlined;
+    default:
+      return Icons.category_outlined;
   }
 }
 
-class _CategoriesRow extends StatelessWidget {
-  const _CategoriesRow({required this.categories});
+/// Tiroir latéral : catégories (avec sous-catégories) menant aux produits.
+class _CategoryDrawer extends StatelessWidget {
+  const _CategoryDrawer({required this.categories});
 
   final List<Category> categories;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 84,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: categories.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 14),
-        itemBuilder: (context, index) {
-          final category = categories[index];
-          return InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => ProductListScreen(category: category),
-            )),
-            child: SizedBox(
-              width: 56,
-              child: Column(
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+              color: AppColors.black,
+              child: Row(
                 children: [
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: const BoxDecoration(
-                      color: AppColors.orange,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(categoryIcon(category.icon),
-                        color: Colors.white, size: 22),
+                  const Icon(Icons.checkroom,
+                      color: AppColors.orange, size: 22),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text('AngeValencia',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800)),
                   ),
-                  const SizedBox(height: 5),
-                  Text(category.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppColors.textPrimary)),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white70),
+                  ),
                 ],
               ),
             ),
-          );
-        },
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  const _SectionTitle('Catégories'),
+                  if (categories.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Aucune catégorie pour le moment.',
+                          style: TextStyle(color: AppColors.textMuted)),
+                    )
+                  else
+                    for (final category in categories)
+                      _CategoryMenuTile(
+                        category: category,
+                        subcategories: category.subcategories,
+                      ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Une catégorie du menu : le tap ouvre les produits, la flèche déplie les
+/// sous-catégories (chacune filtre réellement ses propres produits).
+class _CategoryMenuTile extends StatefulWidget {
+  const _CategoryMenuTile(
+      {required this.category, required this.subcategories});
+
+  final Category category;
+  final List<String> subcategories;
+
+  @override
+  State<_CategoryMenuTile> createState() => _CategoryMenuTileState();
+}
+
+class _CategoryMenuTileState extends State<_CategoryMenuTile> {
+  bool _expanded = false;
+
+  void _open(BuildContext context, {String? title, String? subcategory}) {
+    Navigator.of(context).pop();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ProductListScreen(
+        category: widget.category,
+        subcategory: subcategory,
+        title: title ?? widget.category.name,
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSubs = widget.subcategories.isNotEmpty;
+    return Column(
+      children: [
+        ListTile(
+          dense: true,
+          leading: Icon(_categoryIcon(widget.category.icon),
+              color: AppColors.orangeDark),
+          title: Text(
+            widget.category.name,
+            style: const TextStyle(
+                fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+          ),
+          trailing: hasSubs
+              ? IconButton(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    color: AppColors.textMuted,
+                  ),
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                )
+              : const Icon(Icons.chevron_right, color: AppColors.textMuted),
+          onTap: () => _open(context),
+        ),
+        if (_expanded)
+          for (final sub in widget.subcategories)
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.only(left: 56, right: 8),
+              leading:
+                  const Icon(Icons.chevron_right, color: AppColors.textMuted),
+              title: Text(
+                sub,
+                style: const TextStyle(
+                    fontSize: 14, color: AppColors.textMuted),
+              ),
+              onTap: () => _open(context, title: sub, subcategory: sub),
+            ),
+        const Divider(height: 1, color: AppColors.beigeDark),
+      ],
     );
   }
 }
@@ -723,8 +727,7 @@ class _PopularGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final popular = products.where((p) => p.isPopular).toList();
-    final shown = popular.isNotEmpty ? popular : all.take(6).toList();
+    final shown = all.toList();
     return GridView.count(
       crossAxisCount: 2,
       shrinkWrap: true,
@@ -732,7 +735,7 @@ class _PopularGrid extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       mainAxisSpacing: 12,
       crossAxisSpacing: 12,
-      childAspectRatio: 0.72,
+      childAspectRatio: 0.62,
       children: shown
           .map((p) => ProductCard(
                 product: p,

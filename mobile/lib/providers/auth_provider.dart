@@ -24,8 +24,13 @@ class AuthProvider extends ChangeNotifier {
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('av_token');
+    if (token == null) {
+      _restoring = false;
+      notifyListeners();
+      return;
+    }
+    final started = DateTime.now();
     try {
-      if (token == null) return;
       _api.setToken(token);
       try {
         final json = await _api.get('/auth/me');
@@ -35,6 +40,12 @@ class AuthProvider extends ChangeNotifier {
         _api.clearToken();
       }
     } finally {
+      // Affiche l'écran de chargement au moins ~2 s (couverture du réveil du
+      // serveur et évite un clignotement si la réponse est instantanée).
+      final elapsed = DateTime.now().difference(started);
+      if (elapsed < const Duration(seconds: 2)) {
+        await Future.delayed(const Duration(seconds: 2) - elapsed);
+      }
       _restoring = false;
       notifyListeners();
     }
@@ -44,12 +55,14 @@ class AuthProvider extends ChangeNotifier {
     required String fullName,
     String? email,
     String? phone,
+    String? whatsapp,
     required String password,
   }) async {
     return _authenticate(() => _api.post('/auth/register', auth: false, body: {
           'full_name': fullName,
           'email': email,
           'phone': phone,
+          'whatsapp': whatsapp,
           'password': password,
         }));
   }

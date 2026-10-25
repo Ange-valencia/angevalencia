@@ -14,8 +14,17 @@ router = APIRouter()
 
 
 @router.get("/cities", response_model=list[CityOut])
-def list_cities(db: Session = Depends(get_db)):
-    return db.query(City).order_by(City.name).all()
+def list_cities(served: bool = False, db: Session = Depends(get_db)):
+    """Villes de livraison. Avec `served=true`, seules les villes desservies
+    par au moins une compagnie active (UTB, CTE, SBTA…) sont renvoyées."""
+    query = db.query(City)
+    if served:
+        query = (query
+                 .join(CompanyServesCity, CompanyServesCity.city_id == City.id)
+                 .join(TransportCompany, TransportCompany.id == CompanyServesCity.company_id)
+                 .filter(TransportCompany.is_active == True)  # noqa: E712
+                 .distinct())
+    return query.order_by(City.name).all()
 
 
 @router.get("/cities/{city_id}/companies", response_model=CityCompaniesOut)

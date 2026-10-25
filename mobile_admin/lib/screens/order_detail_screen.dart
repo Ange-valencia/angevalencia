@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../whatsapp.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   const OrderDetailScreen({super.key, required this.orderId});
@@ -110,7 +112,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           Expanded(
                             child: Text(
                               '${it.quantity} × ${it.productName}'
-                              '${it.sizeLabel != null ? ' (${it.sizeLabel})' : ''}',
+                              '${it.sizeLabel != null ? ' (${it.sizeLabel})' : ''}'
+                              '${it.colorLabel != null ? ' — ${it.colorLabel}' : ''}',
                               style: const TextStyle(fontSize: 13),
                             ),
                           ),
@@ -251,6 +254,7 @@ class _StatusEditorState extends State<StatusEditor> {
   late final TextEditingController _feeCtrl;
   final _noteCtrl = TextEditingController();
   bool _saving = false;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -265,6 +269,78 @@ class _StatusEditorState extends State<StatusEditor> {
     _feeCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  void _snack(String msg) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+
+  Future<void> _sendWhatsApp() async {
+    final order = widget.order;
+    final rawNumber = order.user?.whatsappNumber ?? order.user?.phone;
+    final number = normalizeWhatsAppNumber(rawNumber);
+    if (number.isEmpty) {
+      _snack('Aucun numéro WhatsApp pour ce client');
+      return;
+    }
+    setState(() => _sending = true);
+    final api = context.read<ApiClient>();
+    await loadPlaceNames(api);
+    final message = buildWhatsAppMessage(
+      _status,
+      clientName: order.user?.fullName ?? '',
+      orderCode: order.code,
+      city: cityName(order.cityId),
+      company: companyName(order.companyId),
+    );
+    if (!mounted) return;
+    setState(() => _sending = false);
+
+    final ctrl = TextEditingController(text: message);
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Envoyer sur WhatsApp'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'À : ${order.user?.fullName ?? 'Client'} — '
+              'wa.me/$number',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 8,
+              minLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Message',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Envoyer'),
+          ),
+        ],
+      ),
+    );
+    if (send != true || !mounted) return;
+    final finalMessage = ctrl.text.trim().isEmpty ? message : ctrl.text.trim();
+    await launchUrl(
+      Uri.parse(
+          'https://wa.me/$number?text=${Uri.encodeComponent(finalMessage)}'),
+      mode: LaunchMode.externalApplication,
+    );
   }
 
   @override
@@ -326,6 +402,22 @@ class _StatusEditorState extends State<StatusEditor> {
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white))
                 : const Text('Enregistrer le statut'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _sending ? null : _sendWhatsApp,
+            icon: _sending
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.chat),
+            label: Text(_sending
+                ? 'Préparation…'
+                : 'Envoyer sur WhatsApp (statut choisi)'),
           ),
         ),
       ],

@@ -88,15 +88,31 @@ class CartScreen extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: belowMin
-                          ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => const CheckoutScreen())),
-                      child: const Text('Commander'),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.orange,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          textStyle: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                        onPressed: belowMin
+                            ? null
+                            : () => Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => const CheckoutScreen())),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.shopping_bag_outlined, size: 20),
+                            SizedBox(width: 8),
+                            Text('Passer la commande'),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 4),
-                    const Text('Paiement ON / Wave à la commande · '
+                    const Text('Paiement OM / Wave à la commande · '
                         'Frais de transport payés à l\'arrivée',
                         style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                   ],
@@ -153,6 +169,9 @@ class _CartLineTile extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 if (line.sizeLabel != null)
                   Text('Taille : ${line.sizeLabel}',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                if (line.colorLabel != null)
+                  Text('Couleur : ${line.colorLabel}',
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(formatXof(line.lineTotalXof),

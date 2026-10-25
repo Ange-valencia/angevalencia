@@ -93,12 +93,17 @@ class _OrderTile extends StatelessWidget {
               children: [
                 Text(order.code,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
-                _StatusBadge(status: order.status),
+                _StatusBadge(order: order),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              order.items.map((i) => '${i.quantity}× ${i.productName}').join(', '),
+              order.items
+                  .map((i) =>
+                      '${i.quantity}× ${i.productName}'
+                      '${i.sizeLabel != null ? ' (${i.sizeLabel})' : ''}'
+                      '${i.colorLabel != null ? ' — ${i.colorLabel}' : ''}')
+                  .join(', '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
@@ -124,20 +129,25 @@ class _OrderTile extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
+  const _StatusBadge({required this.order});
 
-  final String status;
+  final Order order;
 
   @override
   Widget build(BuildContext context) {
+    // Une commande reçue et payée s'affiche "Payée" tant qu'elle n'est pas
+    // encore partie (commande_recue → achat_chine).
+    final showPaid = order.isPaid && order.status == 'commande_recue';
+    final label =
+        showPaid ? 'Payée' : (orderStepLabels[order.status] ?? order.status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.orange,
+        color: showPaid ? AppColors.success : AppColors.orange,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        orderStepLabels[status] ?? status,
+        label,
         style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
       ),
     );

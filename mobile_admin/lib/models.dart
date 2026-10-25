@@ -48,6 +48,7 @@ class AdminUser {
   final String fullName;
   final String? email;
   final String? phone;
+  final String? whatsappNumber;
   final String role;
 
   AdminUser({
@@ -55,6 +56,7 @@ class AdminUser {
     required this.fullName,
     this.email,
     this.phone,
+    this.whatsappNumber,
     this.role = 'client',
   });
 
@@ -63,8 +65,18 @@ class AdminUser {
         fullName: json['full_name'],
         email: json['email'],
         phone: json['phone'],
+        whatsappNumber: json['whatsapp_number'],
         role: json['role'] ?? 'client',
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'full_name': fullName,
+        'email': email,
+        'phone': phone,
+        'whatsapp_number': whatsappNumber,
+        'role': role,
+      };
 }
 
 class Category {
@@ -73,6 +85,7 @@ class Category {
   final String? icon;
   final bool isClothing;
   final int sortOrder;
+  final List<String> subcategories;
 
   Category({
     required this.id,
@@ -80,6 +93,7 @@ class Category {
     this.icon,
     this.isClothing = false,
     this.sortOrder = 0,
+    this.subcategories = const [],
   });
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
@@ -88,6 +102,7 @@ class Category {
         icon: json['icon'],
         isClothing: json['is_clothing'] ?? false,
         sortOrder: json['sort_order'] ?? 0,
+        subcategories: ((json['subcategories'] ?? []) as List).cast<String>(),
       );
 
   Map<String, dynamic> toJson() =>
@@ -97,9 +112,11 @@ class Category {
 class Product {
   final int id;
   final int? categoryId;
+  final String? subcategory;
   final String name;
   final String? description;
   final int priceXof;
+  final int? promoPriceXof;
   final String deliveryDelayText;
   final bool isFlashOffer;
   final int? flashDiscountPct;
@@ -108,13 +125,16 @@ class Product {
   final bool isActive;
   final List<String> images;
   final List<String> sizes;
+  final List<String> colors;
 
   Product({
     required this.id,
     this.categoryId,
+    this.subcategory,
     required this.name,
     this.description,
     required this.priceXof,
+    this.promoPriceXof,
     this.deliveryDelayText = '~2 mois',
     this.isFlashOffer = false,
     this.flashDiscountPct,
@@ -123,14 +143,20 @@ class Product {
     this.isActive = true,
     this.images = const [],
     this.sizes = const [],
+    this.colors = const [],
   });
+
+  bool get hasPromo =>
+      promoPriceXof != null && promoPriceXof! > 0 && promoPriceXof! < priceXof;
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: json['id'],
         categoryId: json['category_id'],
+        subcategory: json['subcategory'],
         name: json['name'],
         description: json['description'],
         priceXof: json['price_xof'],
+        promoPriceXof: json['promo_price_xof'],
         deliveryDelayText: json['delivery_delay_text'] ?? '~2 mois',
         isFlashOffer: json['is_flash_offer'] ?? false,
         flashDiscountPct: json['flash_discount_pct'],
@@ -145,13 +171,18 @@ class Product {
         sizes: ((json['sizes'] ?? []) as List)
             .map((s) => s['size_label'] as String)
             .toList(),
+        colors: ((json['colors'] ?? []) as List)
+            .map((c) => c['color_label'] as String)
+            .toList(),
       );
 
   Map<String, dynamic> toJson() => {
         'category_id': categoryId,
+        'subcategory': subcategory,
         'name': name,
         'description': description,
         'price_xof': priceXof,
+        'promo_price_xof': hasPromo ? promoPriceXof : null,
         'delivery_delay_text': deliveryDelayText,
         'is_flash_offer': isFlashOffer,
         'flash_discount_pct': isFlashOffer ? flashDiscountPct : null,
@@ -162,6 +193,7 @@ class Product {
         'is_active': isActive,
         'images': images,
         'sizes': sizes,
+        'colors': colors,
       };
 }
 
@@ -170,6 +202,7 @@ class OrderItem {
   final int productId;
   final String productName;
   final String? sizeLabel;
+  final String? colorLabel;
   final int unitPriceXof;
   final int quantity;
   final int lineTotalXof;
@@ -179,6 +212,7 @@ class OrderItem {
     required this.productId,
     required this.productName,
     this.sizeLabel,
+    this.colorLabel,
     required this.unitPriceXof,
     required this.quantity,
     required this.lineTotalXof,
@@ -189,6 +223,7 @@ class OrderItem {
         productId: json['product_id'],
         productName: json['product_name'],
         sizeLabel: json['size_label'],
+        colorLabel: json['color_label'],
         unitPriceXof: json['unit_price_xof'],
         quantity: json['quantity'],
         lineTotalXof: json['line_total_xof'],
@@ -202,6 +237,8 @@ class OrderInfo {
   final int totalProductXof;
   final int? shippingFeeXof;
   final String shippingFeeStatus;
+  final int? cityId;
+  final int? companyId;
   final AdminUser? user;
   final List<OrderItem> items;
   final List<Payment> payments;
@@ -214,6 +251,8 @@ class OrderInfo {
     required this.totalProductXof,
     this.shippingFeeXof,
     this.shippingFeeStatus = 'pending',
+    this.cityId,
+    this.companyId,
     this.user,
     this.items = const [],
     this.payments = const [],
@@ -227,6 +266,8 @@ class OrderInfo {
         totalProductXof: json['total_product_xof'],
         shippingFeeXof: json['shipping_fee_xof'],
         shippingFeeStatus: json['shipping_fee_status'] ?? 'pending',
+        cityId: json['city_id'],
+        companyId: json['company_id'],
         user: json['user'] != null
             ? AdminUser.fromJson(json['user'])
             : null,
@@ -238,6 +279,44 @@ class OrderInfo {
             .toList(),
         createdAt: json['created_at'] != null
             ? DateTime.tryParse(json['created_at'])
+            : null,
+      );
+}
+
+class PinResetRequest {
+  final int id;
+  final int? userId;
+  final String fullName;
+  final String whatsapp;
+  final String code;
+  final String status;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+
+  PinResetRequest({
+    required this.id,
+    this.userId,
+    required this.fullName,
+    required this.whatsapp,
+    required this.code,
+    required this.status,
+    this.createdAt,
+    this.expiresAt,
+  });
+
+  factory PinResetRequest.fromJson(Map<String, dynamic> json) =>
+      PinResetRequest(
+        id: json['id'],
+        userId: json['user_id'],
+        fullName: json['full_name'],
+        whatsapp: json['whatsapp'],
+        code: json['code'],
+        status: json['status'] ?? 'pending',
+        createdAt: json['created_at'] != null
+            ? DateTime.tryParse(json['created_at'])
+            : null,
+        expiresAt: json['expires_at'] != null
+            ? DateTime.tryParse(json['expires_at'])
             : null,
       );
 }

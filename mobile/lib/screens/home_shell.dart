@@ -4,9 +4,12 @@ import 'package:provider/provider.dart';
 import '../providers/cart_provider.dart';
 import 'account_screen.dart';
 import 'cart_screen.dart';
-import 'categories_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
+
+/// Onglet actif du shell — permet aux écrans poussés (ex. confirmation de
+/// commande) d'afficher directement "Mes commandes".
+final ValueNotifier<int> homeTabIndex = ValueNotifier<int>(0);
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -17,23 +20,43 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  final _homeKey = GlobalKey<HomeScreenState>();
+
+  @override
+  void initState() {
+    super.initState();
+    homeTabIndex.addListener(_onTabChanged);
+  }
+
+  @override
+  void dispose() {
+    homeTabIndex.removeListener(_onTabChanged);
+    super.dispose();
+  }
+
+  void _onTabChanged() {
+    if (_index != homeTabIndex.value) {
+      setState(() => _index = homeTabIndex.value);
+      if (homeTabIndex.value == 0) {
+        _homeKey.currentState?.refreshCatalog();
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>();
 
-    final screens = const [
-      HomeScreen(),
-      CategoriesScreen(showAppBar: false),
-      OrdersScreen(),
-      CartScreen(),
-      AccountScreen(),
+    final screens = <Widget>[
+      HomeScreen(key: _homeKey),
+      const OrdersScreen(),
+      const CartScreen(),
+      const AccountScreen(),
     ];
 
-    final labels = const ['Accueil', 'Catégories', 'Commandes', 'Panier', 'Compte'];
+    final labels = const ['Accueil', 'Commandes', 'Panier', 'Compte'];
     final icons = const [
       Icons.storefront_outlined,
-      Icons.grid_view_outlined,
       Icons.receipt_long_outlined,
       Icons.shopping_cart_outlined,
       Icons.person_outline,
@@ -43,13 +66,17 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(index: _index, children: screens),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+          setState(() => _index = i);
+          // Retour sur l'accueil → catalogue actualisé.
+          if (i == 0) _homeKey.currentState?.refreshCatalog();
+        },
         destinations: [
           for (var i = 0; i < labels.length; i++)
             NavigationDestination(
               icon: Stack(clipBehavior: Clip.none, children: [
                 Icon(icons[i], color: Colors.white70),
-                if (i == 3 && cart.count > 0)
+                if (i == 2 && cart.count > 0)
                   Positioned(
                     right: -8,
                     top: -6,

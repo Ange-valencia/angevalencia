@@ -3,10 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../providers/admin_auth.dart';
 import '../theme.dart';
+import 'account_screen.dart';
 import 'categories_screen.dart';
 import 'clients_screen.dart';
 import 'orders_screen.dart';
 import 'payment_settings_screen.dart';
+import 'pin_resets_screen.dart';
 import 'products_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -85,12 +87,28 @@ class DashboardScreen extends StatelessWidget {
                     builder: (_) => const ClientsScreen())),
               ),
               _Tile(
+                icon: Icons.password_outlined,
+                label: 'Codes oubliés',
+                subtitle: 'Réinitialiser un PIN',
+                color: const Color(0xFFAD1457),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const PinResetsScreen())),
+              ),
+              _Tile(
                 icon: Icons.payments_outlined,
                 label: 'Paiements',
                 subtitle: 'Numéros & instruction',
                 color: const Color(0xFF00695C),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const PaymentSettingsScreen())),
+              ),
+              _Tile(
+                icon: Icons.manage_accounts_outlined,
+                label: 'Mon compte',
+                subtitle: 'Identifiant & code',
+                color: const Color(0xFFEF6C00),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const AccountScreen())),
               ),
             ],
           ),

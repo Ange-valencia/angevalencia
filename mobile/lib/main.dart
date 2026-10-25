@@ -68,12 +68,15 @@ class _SplashScreen extends StatelessWidget {
             Text('AngeValencia',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             const SizedBox(
               height: 24,
               width: 24,
               child: CircularProgressIndicator(strokeWidth: 3),
             ),
+            const SizedBox(height: 14),
+            const Text('Chargement...',
+                style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
           ],
         ),
       ),

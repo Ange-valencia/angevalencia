@@ -11,11 +11,13 @@ from ..core.dependencies import require_admin
 from ..core.security import create_access_token, hash_password, verify_password
 from ..database import get_db
 from ..models import (Category, Notification, Order, OrderItem,
-                      OrderStatusHistory, Payment, PaymentConfig, Product,
-                      ProductImage, ProductSize, User)
-from ..schemas import (AdminLoginIn, AuthOut, CategoryIn, CategoryOut,
-                       OrderOut, OrderStatusUpdateIn, PaymentConfigOut,
-                       PaymentConfigUpdateIn, ProductIn, ProductOut, UserOut)
+                      OrderStatusHistory, Payment, PaymentConfig, PinResetRequest,
+                      Product, ProductColor, ProductImage, ProductSize, User)
+from ..schemas import (AdminLoginIn, AdminPasswordChangeIn, AdminProfileUpdateIn,
+                       AuthOut, CategoryIn, CategoryOut, OrderOut,
+                       OrderStatusUpdateIn, PaymentConfigOut, PaymentConfigUpdateIn,
+                       PinResetRequestOut, ProductIn, ProductOut, UserOut)
+from ..subcategories import subcategories_of
 
 router = APIRouter()
 
@@ -56,16 +58,96 @@ def admin_me(user: User = Depends(require_admin)):
     return UserOut.model_validate(user)
 
 
+@router.put("/auth/password", response_model=UserOut)
+def admin_change_password(data: AdminPasswordChangeIn, db: Session = Depends(get_db),
+                          user: User = Depends(require_admin)):
+    """Crée ou remplace son propre code de connexion (mot de passe admin)."""
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(401, "Mot de passe actuel incorrect")
+    user.password_hash = hash_password(data.new_password)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.put("/auth/profile", response_model=UserOut)
+def admin_update_profile(data: AdminProfileUpdateIn, db: Session = Depends(get_db),
+                         user: User = Depends(require_admin)):
+    """Change son propre identifiant de connexion (email et/ou téléphone)."""
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(401, "Mot de passe actuel incorrect")
+    if data.full_name is not None:
+        user.full_name = data.full_name
+    if data.email is not None:
+        normalized = data.email.lower()
+        exists = db.query(User).filter(
+            User.email == normalized, User.id != user.id).first()
+        if exists:
+            raise HTTPException(400, "Cet email est déjà utilisé par un autre compte")
+        user.email = normalized
+    if data.phone is not None:
+        exists = db.query(User).filter(
+            User.phone == data.phone, User.id != user.id).first()
+        if exists:
+            raise HTTPException(400, "Ce numéro est déjà utilisé par un autre compte")
+        user.phone = data.phone
+    if user.email is None and user.phone is None:
+        raise HTTPException(400, "Conservez au moins un identifiant (email ou téléphone)")
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
 @router.get("/users", response_model=list[UserOut])
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Liste des clients inscrits (espace admin)."""
     return db.query(User).filter(User.role == "client").order_by(User.id.desc()).all()
 
 
+# ---------------------------------------------------------------- codes oubliés (PIN)
+@router.get("/pin-resets", response_model=list[PinResetRequestOut])
+def list_pin_resets(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Demandes « code oublié » — l'admin copie le code et l'envoie via WhatsApp."""
+    return db.query(PinResetRequest).order_by(PinResetRequest.id.desc()).all()
+
+
+@router.post("/pin-resets/{request_id}/resolve", response_model=PinResetRequestOut)
+def resolve_pin_reset(request_id: int, db: Session = Depends(get_db),
+                      _: User = Depends(require_admin)):
+    """À appeler une fois le code transmis au client (ou le client l'a utilisé)."""
+    request = db.get(PinResetRequest, request_id)
+    if request is None:
+        raise HTTPException(404, "Demande introuvable")
+    if request.status != "pending":
+        raise HTTPException(400, "Demande déjà traitée")
+    request.status = "resolved"
+    db.commit()
+    db.refresh(request)
+    return PinResetRequestOut.model_validate(request)
+
+
+@router.post("/pin-resets/{request_id}/cancel", response_model=PinResetRequestOut)
+def cancel_pin_reset(request_id: int, db: Session = Depends(get_db),
+                     _: User = Depends(require_admin)):
+    """Clôture une demande sans l'honorer (client injoignable, doublon…)."""
+    request = db.get(PinResetRequest, request_id)
+    if request is None:
+        raise HTTPException(404, "Demande introuvable")
+    if request.status != "pending":
+        raise HTTPException(400, "Demande déjà traitée")
+    request.status = "cancelled"
+    db.commit()
+    db.refresh(request)
+    return PinResetRequestOut.model_validate(request)
+
+
 # ---------------------------------------------------------------- catégories
 @router.get("/categories", response_model=list[CategoryOut])
 def list_categories(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    return db.query(Category).order_by(Category.sort_order, Category.name).all()
+    categories = db.query(Category).order_by(Category.sort_order, Category.name).all()
+    for c in categories:
+        c.subcategories = subcategories_of(c.name)
+    return categories
 
 
 @router.post("/categories", response_model=CategoryOut)
@@ -107,11 +189,13 @@ def delete_category(category_id: int, db: Session = Depends(get_db),
 
 # ---------------------------------------------------------------- produits
 @router.get("/products", response_model=list[ProductOut])
-def list_products(category_id: int | None = None, db: Session = Depends(get_db),
-                  _: User = Depends(require_admin)):
-    query = db.query(Product)
+def list_products(category_id: int | None = None, subcategory: str | None = None,
+                  db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    query = db.query(Product).filter(Product.is_active == True)  # noqa: E712
     if category_id:
         query = query.filter(Product.category_id == category_id)
+    if subcategory:
+        query = query.filter(Product.subcategory == subcategory)
     return [ProductOut.model_validate(p) for p in query.order_by(Product.id.desc()).all()]
 
 
@@ -123,6 +207,7 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
 
     product = Product(
         category_id=data.category_id,
+        subcategory=data.subcategory,
         name=data.name,
         description=data.description,
         price_xof=data.price_xof,
@@ -140,6 +225,8 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
         db.add(ProductImage(product_id=product.id, url=url, position=position))
     for position, label in enumerate(data.sizes):
         db.add(ProductSize(product_id=product.id, size_label=label, position=position))
+    for position, label in enumerate(data.colors):
+        db.add(ProductColor(product_id=product.id, color_label=label, position=position))
 
     db.commit()
     db.refresh(product)
@@ -155,20 +242,28 @@ def update_product(product_id: int, data: ProductIn, db: Session = Depends(get_d
     if data.category_id and db.get(Category, data.category_id) is None:
         raise HTTPException(400, "Catégorie inconnue")
 
-    for key, value in data.model_dump(exclude={"images", "sizes"}).items():
+    for key, value in data.model_dump(exclude={"images", "sizes", "colors"}).items():
         setattr(product, key, value)
 
     old_images = db.query(ProductImage).filter(ProductImage.product_id == product.id).all()
     for image in old_images:
         db.delete(image)
-    for position, url in enumerate(data.images):
-        db.add(ProductImage(product_id=product.id, url=url, position=position))
-
     old_sizes = db.query(ProductSize).filter(ProductSize.product_id == product.id).all()
     for size in old_sizes:
         db.delete(size)
+    old_colors = db.query(ProductColor).filter(ProductColor.product_id == product.id).all()
+    for color in old_colors:
+        db.delete(color)
+    # Supprime avant de réinsérer : la contrainte UNIQUE sur
+    # (product_id, size_label) échouerait si l'insertion partait avant la
+    # suppression dans la même transaction.
+    db.flush()
+    for position, url in enumerate(data.images):
+        db.add(ProductImage(product_id=product.id, url=url, position=position))
     for position, label in enumerate(data.sizes):
         db.add(ProductSize(product_id=product.id, size_label=label, position=position))
+    for position, label in enumerate(data.colors):
+        db.add(ProductColor(product_id=product.id, color_label=label, position=position))
 
     db.commit()
     db.refresh(product)

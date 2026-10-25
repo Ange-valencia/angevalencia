@@ -76,7 +76,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           Expanded(
                             child: Text(
                               '${item.quantity}× ${item.productName}'
-                              '${item.sizeLabel != null ? ' (${item.sizeLabel})' : ''}',
+                              '${item.sizeLabel != null ? ' (${item.sizeLabel})' : ''}'
+                              '${item.colorLabel != null ? ' — ${item.colorLabel}' : ''}',
                               style: const TextStyle(fontSize: 13),
                             ),
                           ),
@@ -226,7 +227,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   String _paymentStatusLabel(String status) {
     switch (status) {
       case 'success':
-        return 'Validé';
+        return 'Payé';
       case 'failed':
         return 'Échoué';
       case 'refunded':

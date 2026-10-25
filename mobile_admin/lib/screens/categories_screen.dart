@@ -7,13 +7,37 @@ import '../models.dart';
 const _iconChoices = [
   'smartphone',
   'laptop',
+  'devices',
   'checkroom',
   'home_work',
-  'category',
   'watch',
   'perfume',
   'shopping_bag',
+  'category',
 ];
+
+IconData _iconFor(String? icon) {
+  switch (icon) {
+    case 'smartphone':
+      return Icons.smartphone;
+    case 'laptop':
+      return Icons.laptop_mac;
+    case 'devices':
+      return Icons.devices_other;
+    case 'checkroom':
+      return Icons.checkroom;
+    case 'home_work':
+      return Icons.home_work_outlined;
+    case 'watch':
+      return Icons.watch_outlined;
+    case 'perfume':
+      return Icons.spa_outlined;
+    case 'shopping_bag':
+      return Icons.shopping_bag_outlined;
+    default:
+      return Icons.category_outlined;
+  }
+}
 
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
@@ -44,11 +68,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   Future<void> _openDialog({Category? category}) async {
     final c = category;
     final nameCtrl = TextEditingController(text: c?.name ?? '');
+    final orderCtrl = TextEditingController(
+        text: (c?.sortOrder ?? 0).toString());
     var icon = c?.icon ?? 'category';
     var isClothing = c?.isClothing ?? false;
     final formKey = GlobalKey<FormState>();
 
-    final result = await showDialog<bool>(
+    final result = await showDialog<int>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -62,11 +88,26 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 decoration: const InputDecoration(labelText: 'Nom'),
               ),
               const SizedBox(height: 12),
+              TextField(
+                controller: orderCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Ordre (plus petit = affiché en premier)',
+                ),
+              ),
+              const SizedBox(height: 4),
               DropdownButtonFormField<String>(
                 initialValue: icon,
                 decoration: const InputDecoration(labelText: 'Icône'),
                 items: _iconChoices
-                    .map((i) => DropdownMenuItem(value: i, child: Text(i)))
+                    .map((i) => DropdownMenuItem(
+                          value: i,
+                          child: Row(children: [
+                            Icon(_iconFor(i), size: 18),
+                            const SizedBox(width: 8),
+                            Text(i),
+                          ]),
+                        ))
                     .toList(),
                 onChanged: (v) => setDialogState(() => icon = v ?? 'category'),
               ),
@@ -93,7 +134,12 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   _snack('Le nom est requis');
                   return;
                 }
-                Navigator.pop(context, true);
+                final order = int.tryParse(orderCtrl.text.trim());
+                if (order == null) {
+                  _snack('Ordre : saisissez un nombre');
+                  return;
+                }
+                Navigator.pop(context, order);
               },
               child: const Text('Enregistrer'),
             ),
@@ -102,14 +148,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       ),
     );
 
-    if (result != true) return;
+    if (result == null) return;
     if (!mounted) return;
     final name = nameCtrl.text.trim();
     final payload = {
       'name': name,
       'icon': icon,
       'is_clothing': isClothing,
-      'sort_order': c?.sortOrder ?? 0,
+      'sort_order': result,
       'is_active': true,
     };
     try {
@@ -194,13 +240,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 return ListTile(
                   leading: CircleAvatar(
                     backgroundColor: c.isClothing ? const Color(0xFFFFF3E0) : const Color(0xFFE3F2FD),
-                    child: Icon(Icons.category,
+                    child: Icon(_iconFor(c.icon),
                         color: c.isClothing
                             ? const Color(0xFFE65100)
                             : const Color(0xFF1565C0)),
                   ),
                   title: Text(c.name),
-                  subtitle: Text(c.isClothing ? 'Vêtements' : 'Ordre ${c.sortOrder}'),
+                  subtitle: Text(
+                      c.isClothing ? 'Vêtements • Ordre ${c.sortOrder}' : 'Ordre ${c.sortOrder}'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

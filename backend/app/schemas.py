@@ -9,6 +9,8 @@ class RegisterIn(BaseModel):
     email: EmailStr | None = None
     phone: str | None = Field(
         default=None, pattern=r"^(\+?225)?[0-9]{8,10}$", description="Numéro ivoirien +225")
+    whatsapp: str | None = Field(
+        default=None, pattern=r"^(\+?225)?[0-9]{8,10}$", description="Numéro WhatsApp")
     password: str = Field(pattern=r"^\d{4}$", min_length=4, max_length=4,
                           description="Code PIN à 4 chiffres")
 
@@ -16,6 +18,7 @@ class RegisterIn(BaseModel):
         "json_schema_extra": {
             "examples": [
                 {"full_name": "Awa Kouadio", "phone": "+2250708091011",
+                 "whatsapp": "0708091011",
                  "password": "1234"},
                 {"full_name": "Awa Kouadio", "email": "awa@exemple.ci",
                  "password": "1234"},
@@ -34,6 +37,7 @@ class UserOut(BaseModel):
     full_name: str
     email: str | None = None
     phone: str | None = None
+    whatsapp_number: str | None = None
     role: str
     city_id: int | None = None
     preferred_company_id: int | None = None
@@ -50,6 +54,7 @@ class ProfileUpdateIn(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     email: EmailStr | None = None
     phone: str | None = Field(default=None, pattern=r"^(\+?225)?[0-9]{8,10}$")
+    whatsapp: str | None = Field(default=None, pattern=r"^(\+?225)?[0-9]{8,10}$")
     city_id: int | None = None
     preferred_company_id: int | None = None
 
@@ -82,6 +87,7 @@ class CategoryOut(BaseModel):
     icon: str | None = None
     is_clothing: bool
     sort_order: int
+    subcategories: list[str] = []
 
     model_config = {"from_attributes": True}
 
@@ -101,6 +107,13 @@ class ProductSizeOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ProductColorOut(BaseModel):
+    id: int
+    color_label: str
+
+    model_config = {"from_attributes": True}
+
+
 class ProductImageOut(BaseModel):
     id: int
     url: str
@@ -112,9 +125,11 @@ class ProductImageOut(BaseModel):
 class ProductOut(BaseModel):
     id: int
     category_id: int | None = None
+    subcategory: str | None = None
     name: str
     description: str | None = None
     price_xof: int
+    promo_price_xof: int | None = None
     delivery_delay_text: str
     is_flash_offer: bool
     flash_discount_pct: int | None = None
@@ -123,15 +138,20 @@ class ProductOut(BaseModel):
     is_active: bool
     images: list[ProductImageOut] = []
     sizes: list[ProductSizeOut] = []
+    colors: list[ProductColorOut] = []
+    average_rating: float | None = None
+    review_count: int = 0
 
     model_config = {"from_attributes": True}
 
 
 class ProductIn(BaseModel):
     category_id: int | None = None
+    subcategory: str | None = None
     name: str = Field(min_length=2, max_length=200)
     description: str | None = None
     price_xof: int = Field(gt=0)
+    promo_price_xof: int | None = Field(default=None, ge=0, lt=10_000_000_000)
     delivery_delay_text: str | None = None
     is_flash_offer: bool = False
     flash_discount_pct: int | None = Field(default=None, ge=1, le=90)
@@ -140,6 +160,7 @@ class ProductIn(BaseModel):
     is_active: bool = True
     images: list[str] = []
     sizes: list[str] = []
+    colors: list[str] = []
 
 
 # ---------------------------------------------------------------- commandes
@@ -147,6 +168,7 @@ class OrderItemIn(BaseModel):
     product_id: int
     quantity: int = Field(ge=1)
     size_label: str | None = None
+    color_label: str | None = None
 
 
 class OrderCreateIn(BaseModel):
@@ -162,6 +184,7 @@ class OrderItemOut(BaseModel):
     product_id: int
     product_name: str
     size_label: str | None = None
+    color_label: str | None = None
     unit_price_xof: int
     quantity: int
     line_total_xof: int
@@ -213,6 +236,7 @@ class OrderOut(BaseModel):
     shipping_fee_status: str
     city_id: int | None = None
     company_id: int | None = None
+    paid_at: datetime | None = None
     user: UserOut | None = None
     items: list[OrderItemOut] = []
     status_history: list[OrderStatusOut] = []
@@ -239,6 +263,22 @@ class PayShippingOut(BaseModel):
     shipping_fee_status: str
 
 
+# ---------------------------------------------------------------- avis clients
+class ReviewIn(BaseModel):
+    product_id: int
+    rating: int = Field(ge=1, le=5, description="Note de 1 à 5 étoiles")
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class ReviewOut(BaseModel):
+    id: int
+    product_id: int
+    rating: int
+    comment: str | None = None
+    user_name: str
+    created_at: datetime | None = None
+
+
 # ---------------------------------------------------------------- notifications
 class NotificationOut(BaseModel):
     id: int
@@ -251,10 +291,62 @@ class NotificationOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# ---------------------------------------------------------------- code oublié (PIN)
+class MessageOut(BaseModel):
+    message: str
+
+
+class PinResetRequestIn(BaseModel):
+    whatsapp: str = Field(pattern=r"^(\+?225)?[0-9]{8,10}$",
+                          description="Numéro WhatsApp du client")
+
+
+class PinResetConfirmIn(BaseModel):
+    whatsapp: str = Field(pattern=r"^(\+?225)?[0-9]{8,10}$")
+    code: str = Field(min_length=4, max_length=10,
+                      description="Code de déverrouillage reçu via WhatsApp")
+    password: str = Field(pattern=r"^\d{4}$", min_length=4, max_length=4,
+                          description="Nouveau code PIN à 4 chiffres")
+
+
+class PinResetRequestOut(BaseModel):
+    id: int
+    user_id: int | None = None
+    full_name: str
+    whatsapp: str
+    code: str
+    status: str
+    created_at: datetime | None = None
+    expires_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
 # ---------------------------------------------------------------- admin
 class AdminLoginIn(BaseModel):
     identifier: str = Field(min_length=3, description="Email ou téléphone admin")
     password: str
+
+
+class AdminPasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=4, max_length=64)
+
+
+class AdminProfileUpdateIn(BaseModel):
+    """Changement de l'identifiant admin — le mot de passe actuel est requis.
+
+    L'identifiant (téléphone ou tout autre libellé de connexion) est libre :
+    seule la longueur (3 à 50 caractères) est contrôlée. L'email, s'il est
+    fourni, doit rester un email valide. Au moins un des deux doit être
+    renseigné pour pouvoir se reconnecter.
+    """
+    current_password: str = Field(min_length=1)
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = None
+    phone: str | None = Field(
+        default=None, min_length=3, max_length=50,
+        description="Identifiant de connexion (téléphone ou libellé libre)")
 
 
 class ProductSizeIn(BaseModel):
