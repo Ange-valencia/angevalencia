@@ -390,7 +390,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             ? Image.network(
                                 url,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
+                                errorBuilder: (_, __, ___) =>
                                     const Icon(Icons.broken_image_outlined,
                                         color: Colors.grey),
                               )

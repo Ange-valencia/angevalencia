@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -105,12 +106,14 @@ class ProductCard extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (product.images.isNotEmpty)
-            Image.network(
-              product.images.first,
+            CachedNetworkImage(
+              imageUrl: product.images.first,
               fit: BoxFit.cover,
-              cacheWidth: 280,
+              memCacheWidth: 280,
+              maxWidthDiskCache: 560,
               filterQuality: FilterQuality.low,
-              errorBuilder: (_, _, _) => const _ImageFallback(),
+              placeholder: (context, url) => const _ImageFallback(),
+              errorWidget: (context, url, error) => const _ImageFallback(),
             )
           else
             const _ImageFallback(),

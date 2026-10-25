@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
 import '../core/catalog_seed.dart';
@@ -22,30 +26,109 @@ class ProductListScreen extends StatefulWidget {
 }
 
 class _ProductListScreenState extends State<ProductListScreen> {
-  late Future<List<Product>> _future;
+  List<Product> _products = [];
+  bool _loading = true;
+  bool _refreshing = false;
+  String? _error;
+  final _scrollController = ScrollController();
+  late String _cacheKey;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _cacheKey = _buildCacheKey();
+    _loadFromCacheThenNetwork();
   }
 
-  Future<List<Product>> _load() async {
-    final api = context.read<ApiClient>();
-    final query = <String, dynamic>{
-      if (widget.category != null) 'category_id': '${widget.category!.id}',
-      if (widget.subcategory != null &&
-          widget.subcategory!.trim().isNotEmpty)
-        'subcategory': widget.subcategory!.trim(),
-      if (widget.query != null && widget.query!.trim().isNotEmpty)
-        'q': widget.query!.trim(),
-      // Graine de session : l'ordre des produits change à chaque ouverture de
-      // l'application mais reste stable pendant toute la session.
-      'seed': '${CatalogSeed.value}',
-    };
-    final json = await api.get(
-        '/catalog/products', query: query.isEmpty ? null : query);
-    return (json as List).map((p) => Product.fromJson(p)).toList();
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  String _buildCacheKey() {
+    final parts = <String>[];
+    if (widget.category != null) parts.add('cat_${widget.category!.id}');
+    if (widget.subcategory != null && widget.subcategory!.trim().isNotEmpty) {
+      parts.add('sub_${widget.subcategory!.trim()}');
+    }
+    if (widget.query != null && widget.query!.trim().isNotEmpty) {
+      parts.add('q_${widget.query!.trim()}');
+    }
+    return 'av_catalog_${parts.join('_')}';
+  }
+
+  Future<void> _loadFromCacheThenNetwork() async {
+    // Afficher depuis le cache immédiatement si disponible
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString(_cacheKey);
+      if (cached != null && cached.isNotEmpty) {
+        final list = jsonDecode(cached) as List;
+        if (mounted) {
+          setState(() {
+            _products = list.map((p) => Product.fromJson(p)).toList();
+            _loading = false;
+          });
+        }
+      }
+    } catch (_) {}
+
+    // Rafraîchir en arrière-plan à chaque ouverture
+    _refreshInBackground();
+  }
+
+  Future<void> _refreshInBackground() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    if (mounted && _products.isEmpty) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final api = context.read<ApiClient>();
+      final query = <String, dynamic>{
+        if (widget.category != null) 'category_id': '${widget.category!.id}',
+        if (widget.subcategory != null &&
+            widget.subcategory!.trim().isNotEmpty)
+          'subcategory': widget.subcategory!.trim(),
+        if (widget.query != null && widget.query!.trim().isNotEmpty)
+          'q': widget.query!.trim(),
+        // Graine de session : l'ordre des produits change à chaque ouverture de
+        // l'application mais reste stable pendant toute la session.
+        'seed': '${CatalogSeed.value}',
+      };
+      final json = await api.get(
+          '/catalog/products', query: query.isEmpty ? null : query);
+      final products = (json as List).map((p) => Product.fromJson(p)).toList();
+      
+      // Sauvegarder en cache pour rafraîchissement en arrière-plan suivant
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_cacheKey, jsonEncode(json));
+      } catch (_) {}
+
+      if (mounted) {
+        setState(() {
+          _products = products;
+          _loading = false;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          if (_products.isEmpty) {
+            _error = e.toString();
+          }
+        });
+      }
+    } finally {
+      _refreshing = false;
+    }
   }
 
   @override
@@ -55,38 +138,46 @@ class _ProductListScreenState extends State<ProductListScreen> {
           title: Text(widget.title ??
               widget.category?.name ??
               (widget.query != null ? 'Résultats' : 'Produits'))),
-      body: FutureBuilder<List<Product>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) {
-            return Center(
-                child: Text('${snap.error}',
-                    style: const TextStyle(color: AppColors.error)));
-          }
-          final products = snap.data ?? [];
-          if (products.isEmpty) {
-            return Center(
-                child: Text(
-                    widget.query != null
-                        ? 'Aucun résultat pour cette recherche'
-                        : 'Aucun produit dans cette catégorie'));
-          }
-          return GridView.count(
-            crossAxisCount: 2,
-            padding: const EdgeInsets.all(16),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.62,
-            children: products
-                .map((p) => ProductCard(
-                      product: p,
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => ProductDetailScreen(product: p))),
-                    ))
-                .toList(),
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading && _products.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _products.isEmpty) {
+      return Center(
+          child: Text(_error!,
+              style: const TextStyle(color: AppColors.error)));
+    }
+    if (_products.isEmpty) {
+      return Center(
+          child: Text(
+              widget.query != null
+                  ? 'Aucun résultat pour cette recherche'
+                  : 'Aucun produit dans cette catégorie'));
+    }
+    // Scroll infini - tous les produits actifs s'affichent en défilant
+    return RefreshIndicator(
+      onRefresh: _refreshInBackground,
+      child: GridView.builder(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.62,
+        ),
+        itemCount: _products.length,
+        itemBuilder: (context, index) {
+          final p = _products[index];
+          return ProductCard(
+            product: p,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => ProductDetailScreen(product: p))),
           );
         },
       ),

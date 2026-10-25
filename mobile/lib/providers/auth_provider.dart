@@ -29,23 +29,14 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final started = DateTime.now();
+    _api.setToken(token);
     try {
-      _api.setToken(token);
-      try {
-        final json = await _api.get('/auth/me');
-        _user = User.fromJson(json);
-      } catch (e) {
-        await prefs.remove('av_token');
-        _api.clearToken();
-      }
+      final json = await _api.get('/auth/me');
+      _user = User.fromJson(json);
+    } catch (e) {
+      await prefs.remove('av_token');
+      _api.clearToken();
     } finally {
-      // Affiche l'écran de chargement au moins ~2 s (couverture du réveil du
-      // serveur et évite un clignotement si la réponse est instantanée).
-      final elapsed = DateTime.now().difference(started);
-      if (elapsed < const Duration(seconds: 2)) {
-        await Future.delayed(const Duration(seconds: 2) - elapsed);
-      }
       _restoring = false;
       notifyListeners();
     }

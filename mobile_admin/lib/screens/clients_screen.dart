@@ -60,7 +60,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
               itemCount: users.length,
-              separatorBuilder: (_, _) =>
+              separatorBuilder: (_, __) =>
                   const Divider(height: 1, indent: 16, endIndent: 16),
               itemBuilder: (context, index) {
                 final u = users[index];

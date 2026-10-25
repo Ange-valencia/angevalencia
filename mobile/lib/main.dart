@@ -42,7 +42,8 @@ class RootGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     if (auth.restoring) {
-      return const _SplashScreen();
+      // Afficher l'écran directement sans splash bloquant pour un démarrage plus rapide
+      return auth.isLoggedIn ? const HomeShell() : const AuthScreen();
     }
     if (auth.isLoggedIn) {
       return const HomeShell();

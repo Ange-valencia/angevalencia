@@ -114,7 +114,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 90),
               itemCount: products.length,
-              separatorBuilder: (_, _) =>
+              separatorBuilder: (_, __) =>
                   const Divider(height: 1, indent: 16, endIndent: 16),
               itemBuilder: (context, index) {
                 final p = products[index];
@@ -127,7 +127,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             width: 46,
                             height: 46,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const _NoImage(),
+                            errorBuilder: (_, __, ___) => const _NoImage(),
                           ),
                         )
                       : const _NoImage(),
