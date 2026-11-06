@@ -137,10 +137,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _showError('Votre panier est vide.');
       return;
     }
-    if (cart.totalXof < minOrderXof) {
-      _showError('Le montant minimum de commande est de 3 000 FCFA');
-      return;
-    }
     if (_city == null || _company == null) {
       _showError('Choisissez votre ville et la compagnie de transport');
       return;

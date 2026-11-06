@@ -11,28 +11,11 @@ class CartScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>();
-    final belowMin = cart.totalXof > 0 && cart.totalXof < minOrderXof;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Mon panier')),
       body: Column(
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: AppColors.orange.withValues(alpha: 0.08),
-            child: Row(
-              children: const [
-                Icon(Icons.info_outline, size: 18, color: AppColors.orangeDark),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text('Commande minimum : 3 000 FCFA',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.textPrimary)),
-                ),
-              ],
-            ),
-          ),
           Expanded(
             child: cart.isEmpty
                 ? const Center(
@@ -76,17 +59,6 @@ class CartScreen extends StatelessWidget {
                                 color: AppColors.orangeDark)),
                       ],
                     ),
-                    if (belowMin) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Ajoutez encore ${formatXof(minOrderXof - cart.totalXof)} '
-                        'pour atteindre le minimum de commande.',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.error,
-                            fontWeight: FontWeight.w600),
-                      ),
-                    ],
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -97,9 +69,8 @@ class CartScreen extends StatelessWidget {
                           textStyle: const TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w800),
                         ),
-                        onPressed: belowMin
-                            ? null
-                            : () => Navigator.of(context).push(MaterialPageRoute(
+                        onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
                                 builder: (_) => const CheckoutScreen())),
                         child: const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
