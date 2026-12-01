@@ -165,23 +165,37 @@ class _HomeHeader extends StatefulWidget {
   State<_HomeHeader> createState() => _HomeHeaderState();
 }
 
-class _HomeHeaderState extends State<_HomeHeader> {
+class _HomeHeaderState extends State<_HomeHeader>
+    with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   List<AppNotification> _notifications = const [];
   String _query = '';
+  Timer? _notificationsTimer;
+  bool _loadingNotifications = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _searchCtrl.addListener(_onSearchChanged);
     _loadNotifications();
+    _notificationsTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _loadNotifications();
+    });
   }
 
   @override
   void dispose() {
+    _notificationsTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _searchCtrl.removeListener(_onSearchChanged);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadNotifications();
   }
 
   void _onSearchChanged() {
@@ -217,6 +231,8 @@ class _HomeHeaderState extends State<_HomeHeader> {
   }
 
   Future<void> _loadNotifications() async {
+    if (_loadingNotifications) return;
+    _loadingNotifications = true;
     try {
       final api = context.read<ApiClient>();
       final json = await api.get('/notifications');
@@ -225,7 +241,10 @@ class _HomeHeaderState extends State<_HomeHeader> {
         _notifications =
             (json as List).map((n) => AppNotification.fromJson(n)).toList();
       });
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _loadingNotifications = false;
+    }
   }
 
   @override

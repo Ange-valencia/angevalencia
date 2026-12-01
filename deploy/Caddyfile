@@ -1,0 +1,61 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+angevalencia.duckdns.org, 2-29-14-242.sslip.io {
+	log {
+		output stderr
+	}
+
+	encode zstd gzip
+
+	# En-têtes de sécurité communs (API + interfaces + APK).
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy angevalencia-api:8000 {
+			flush_interval -1
+			transport http {
+				keepalive 55s
+			}
+		}
+	}
+
+	handle /health {
+		reverse_proxy angevalencia-api:8000 {
+			flush_interval -1
+			transport http {
+				keepalive 55s
+			}
+		}
+	}
+
+	handle /media/* {
+		reverse_proxy angevalencia-api:8000
+	}
+
+	# Interfaces Flutter Web versionnées : /web/client/<release>/ et
+	# /web/admin/<release>/. Servies localement, sans dépendance CDN.
+	handle /web/* {
+		root * /srv/angevalencia/dist
+		file_server
+		header Cache-Control "no-cache"
+	}
+
+	# APK et fichiers racine (téléchargements de mise à jour).
+	handle {
+		try_files {path} /index.html
+		root * /srv/angevalencia/dist
+		file_server
+		header Cache-Control no-cache
+	}
+}

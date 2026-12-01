@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
+import '../core/notifications/native_session_bridge.dart';
 import '../models.dart';
 
 /// Session admin persistante :
@@ -39,21 +40,23 @@ class AdminAuth extends ChangeNotifier {
     if (token == null || token.isEmpty) return;
 
     final lastActivity = prefs.getInt(_kLastActivityKey);
-    final idle = lastActivity == null
-        ? Duration.zero
-        : DateTime.now().difference(
-            DateTime.fromMillisecondsSinceEpoch(lastActivity));
+    final idle =
+        lastActivity == null
+            ? Duration.zero
+            : DateTime.now().difference(
+              DateTime.fromMillisecondsSinceEpoch(lastActivity),
+            );
     if (idle > kIdleTimeout) {
       logout();
       return;
     }
 
     api.setToken(token);
+    publishNativeSessionToken(token);
     final userJson = prefs.getString(_kUserKey);
     if (userJson != null && userJson.isNotEmpty) {
       try {
-        user = AdminUser.fromJson(
-            jsonDecode(userJson) as Map<String, dynamic>);
+        user = AdminUser.fromJson(jsonDecode(userJson) as Map<String, dynamic>);
       } catch (_) {
         user = null;
       }
@@ -70,6 +73,7 @@ class AdminAuth extends ChangeNotifier {
     final token = res['token'] as String;
     if (token.isEmpty) throw ApiException('Réponse invalide du serveur');
     api.setToken(token);
+    publishNativeSessionToken(token);
     user = AdminUser.fromJson(res['user'] as Map<String, dynamic>);
     await _persist();
     notifyListeners();
@@ -79,7 +83,9 @@ class AdminAuth extends ChangeNotifier {
   Future<void> touch() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(
-        _kLastActivityKey, DateTime.now().millisecondsSinceEpoch);
+      _kLastActivityKey,
+      DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   /// Vérifie périodiquement si [kIdleTimeout] est dépassé → déconnexion auto.
@@ -88,10 +94,12 @@ class AdminAuth extends ChangeNotifier {
     _idleTimer = Timer.periodic(_kTimeoutCheckInterval, (_) async {
       final prefs = await SharedPreferences.getInstance();
       final lastActivity = prefs.getInt(_kLastActivityKey);
-      final idle = lastActivity == null
-          ? Duration.zero
-          : DateTime.now().difference(
-              DateTime.fromMillisecondsSinceEpoch(lastActivity));
+      final idle =
+          lastActivity == null
+              ? Duration.zero
+              : DateTime.now().difference(
+                DateTime.fromMillisecondsSinceEpoch(lastActivity),
+              );
       if (idle > kIdleTimeout) {
         logout();
       }
@@ -105,7 +113,9 @@ class AdminAuth extends ChangeNotifier {
       await prefs.setString(_kUserKey, jsonEncode(user!.toJson()));
     }
     await prefs.setInt(
-        _kLastActivityKey, DateTime.now().millisecondsSinceEpoch);
+      _kLastActivityKey,
+      DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   @override
@@ -116,10 +126,10 @@ class AdminAuth extends ChangeNotifier {
 
   /// Crée ou remplace son propre code de connexion admin.
   Future<void> changePassword(String current, String newPassword) async {
-    await api.put('/admin/auth/password', body: {
-      'current_password': current,
-      'new_password': newPassword,
-    });
+    await api.put(
+      '/admin/auth/password',
+      body: {'current_password': current, 'new_password': newPassword},
+    );
   }
 
   /// Change l'identifiant de connexion admin (email et/ou téléphone).
@@ -146,6 +156,7 @@ class AdminAuth extends ChangeNotifier {
   void logout() {
     api.clearToken();
     user = null;
+    publishNativeSessionToken(null);
     _idleTimer?.cancel();
     _idleTimer = null;
     SharedPreferences.getInstance().then((prefs) async {
@@ -154,5 +165,33 @@ class AdminAuth extends ChangeNotifier {
       await prefs.remove(_kLastActivityKey);
     });
     notifyListeners();
+  }
+
+  /// Adopte la session ouverte dans l'UI web distante.
+  ///
+  /// Le shell Android lit `window.avSessionToken` et transmet la valeur ici
+  /// pour que les notifications système disposent du même JWT.
+  Future<void> adoptWebSession(String token) async {
+    if (token.isEmpty || token == api.token) return;
+    api.setToken(token);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kTokenKey, token);
+    await prefs.setInt(
+      _kLastActivityKey,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    try {
+      final res = await api.get('/admin/auth/me');
+      user = AdminUser.fromJson(res as Map<String, dynamic>);
+      await prefs.setString(_kUserKey, jsonEncode(user!.toJson()));
+    } catch (_) {
+      user = null;
+    }
+    notifyListeners();
+  }
+
+  void clearWebSession() {
+    if (api.token.isEmpty && user == null) return;
+    logout();
   }
 }

@@ -28,7 +28,7 @@ Ordre conseillé. Chaque phase est livrable et testable indépendamment.
 ## Phase 3 — Catalogue côté client
 - [x] Écran accueil : bannière promo, catégories en icônes, offres flash (compte à rebours), produits populaires
 - [x] Liste produits par catégorie
-- [x] Fiche produit : photos, prix FCFA, description, **délai ~2 mois affiché**, sélecteur de taille (vêt/chaussures)
+- [x] Fiche produit : photos, prix FCFA, description, **délai 3 jours affiché**, sélecteur de taille (vêt/chaussures)
 - [ ] Filtres / tri (prix, popularité)
 
 ## Phase 4 — Panier & commande (paiement 1)

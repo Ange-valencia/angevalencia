@@ -14,6 +14,9 @@ from ..models import (City, CompanyServesCity, Notification, Order,
 from ..pricing import effective_price_xof
 from ..schemas import (OrderCreateIn, OrderOut, PayShippingOut,
                        ShippingPaymentIn)
+from ..tracking import set_tracking_status
+from ..robot import stock as stock_engine
+from ..robot.stock import InsufficientStock, StockError
 
 router = APIRouter()
 
@@ -62,8 +65,13 @@ def _resolve_company(db: Session, city_id: int,
 
 def _validate_size(db: Session, product: Product, size_label: str | None) -> None:
     product_sizes = db.query(ProductSize).filter(ProductSize.product_id == product.id).all()
-    if product_sizes:
-        labels = [s.size_label for s in product_sizes]
+    labels = [s.size_label for s in product_sizes]
+    if product.stock_tracking:
+        from ..models import ProductVariant
+        for v in db.query(ProductVariant).filter(ProductVariant.product_id == product.id).all():
+            if v.size_label and v.size_label not in labels:
+                labels.append(v.size_label)
+    if labels:
         if size_label not in labels:
             raise HTTPException(400, f"Taille indisponible pour '{product.name}' "
                                      f"(choisir : {', '.join(labels)})")
@@ -73,8 +81,13 @@ def _validate_size(db: Session, product: Product, size_label: str | None) -> Non
 
 def _validate_color(db: Session, product: Product, color_label: str | None) -> None:
     product_colors = db.query(ProductColor).filter(ProductColor.product_id == product.id).all()
-    if product_colors:
-        labels = [c.color_label for c in product_colors]
+    labels = [c.color_label for c in product_colors]
+    if product.stock_tracking:
+        from ..models import ProductVariant
+        for v in db.query(ProductVariant).filter(ProductVariant.product_id == product.id).all():
+            if v.color_label and v.color_label not in labels:
+                labels.append(v.color_label)
+    if labels:
         if color_label not in labels:
             raise HTTPException(400, f"Couleur indisponible pour '{product.name}' "
                                      f"(choisir : {', '.join(labels)})")
@@ -118,56 +131,90 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
     db.add(order)
     db.flush()
 
-    for item, product in zip(data.items, products):
-        unit_price_xof = effective_price_xof(product)
-        line_total = unit_price_xof * item.quantity
-        total += line_total
-        db.add(OrderItem(
-            order_id=order.id,
-            product_id=product.id,
-            product_name=product.name,
-            size_label=item.size_label,
-            color_label=item.color_label,
-            unit_price_xof=unit_price_xof,
-            quantity=item.quantity,
-            line_total_xof=line_total,
-        ))
+    try:
+        for item, product in zip(data.items, products):
+            unit_price_xof = effective_price_xof(product)
+            line_total = unit_price_xof * item.quantity
+            total += line_total
+            db.add(OrderItem(
+                order_id=order.id,
+                product_id=product.id,
+                product_name=product.name,
+                size_label=item.size_label,
+                color_label=item.color_label,
+                unit_price_xof=unit_price_xof,
+                quantity=item.quantity,
+                line_total_xof=line_total,
+            ))
 
-    order.total_product_xof = total
-    db.add(OrderStatusHistory(order_id=order.id, status="commande_recue",
-                              note="Commande reçue, en attente de confirmation du paiement"))
+        order.total_product_xof = total
+        db.add(OrderStatusHistory(order_id=order.id, status="commande_recue",
+                                  note="Commande reçue, en attente de confirmation du paiement"))
+        db.flush()  # order_items persistés avant la réservation de stock
 
-    # Paiement 1 (produit) — confirmé automatiquement dès le code de transaction
-    # saisi par le client (pas de validation manuelle côté admin).
-    payment = Payment(order_id=order.id, type="product", method=data.payment_method,
-                      amount_xof=total, status="pending",
-                      operator_transaction_id=data.operator_transaction_id)
-    db.add(payment)
+        # Suivi client : la commande est confirmée dès sa création, indépendamment
+        # du statut logistique historique et du paiement.
+        set_tracking_status(db, order, "confirmee", note="Commande confirmée",
+                            notify=False)
 
-    if data.operator_transaction_id:
-        _confirm_product_payment(db, order, payment)
-        method_label = _PAYMENT_METHOD_LABELS.get(data.payment_method, data.payment_method)
-        _create_notification(
-            db, user.id, order.id, "Paiement confirmé",
-            f"Le paiement de {total:,} FCFA via {method_label} a été confirmé. "
-            f"Votre commande {order.code} est prise en charge.",
-            ntype="payment",
+        # ------------------------- robot intelligent de stock -----------------
+        # Réservation transactionnelle (blocage si stock disponible insuffisant).
+        stock_engine.reserve_order(
+            db, order, actor=user,
+            ttl_minutes=_robot_ttl(db),
         )
 
-    _create_notification(
-        db, user.id, order.id,
-        f"Commande {order.code} reçue",
-        f"Votre commande de {total:,} FCFA a bien été enregistrée. "
-        f"Délai de livraison estimé : {settings.default_delivery_delay}. "
-        f"Récupération prévue à la compagnie {company.name}.",
-    )
-    db.commit()
+        # Paiement 1 (produit) — confirmé automatiquement dès le code de transaction
+        # saisi par le client (pas de validation manuelle côté admin).
+        payment = Payment(order_id=order.id, type="product", method=data.payment_method,
+                          amount_xof=total, status="pending",
+                          operator_transaction_id=data.operator_transaction_id)
+        db.add(payment)
+
+        if data.operator_transaction_id:
+            _confirm_product_payment(db, order, payment)
+            method_label = _PAYMENT_METHOD_LABELS.get(data.payment_method, data.payment_method)
+            _create_notification(
+                db, user.id, order.id, "Paiement confirmé",
+                f"Le paiement de {total:,} FCFA via {method_label} a été confirmé. "
+                f"Votre commande {order.code} est prise en charge.",
+                ntype="payment",
+            )
+
+        _create_notification(
+            db, user.id, order.id,
+            "Commande confirmée",
+            f"Votre commande {order.code} de {total:,} FCFA est confirmée. "
+            f"Délai de livraison estimé : {settings.default_delivery_delay}. "
+            f"Récupération prévue à la compagnie {company.name}.",
+            ntype="tracking_confirmee",
+        )
+        db.commit()
+    except InsufficientStock as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except StockError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(order)
     return OrderOut.model_validate(order)
 
 
+def _robot_ttl(db: Session) -> int:
+    """TTL de réservation (minutes) lu dans la config du robot."""
+    try:
+        from ..robot.robot import robot_config
+        return int(robot_config(db).get("reservation_ttl_minutes", 60 * 24 * 7))
+    except Exception:
+        return 60 * 24 * 7
+
+
 def _confirm_product_payment(db: Session, order: Order, payment: Payment) -> None:
-    """Passe la commande au statut 'payee' sans validation manuelle (D5)."""
+    """Confirme le paiement produit sans modifier le statut logistique de la commande."""
     payment.status = "success"
     payment.confirmed_at = datetime.now(timezone.utc)
     order.paid_at = payment.confirmed_at
@@ -175,6 +222,8 @@ def _confirm_product_payment(db: Session, order: Order, payment: Payment) -> Non
         order_id=order.id, status="payee",
         note=f"Paiement confirmé automatiquement (code {payment.operator_transaction_id})",
     ))
+    # commande confirmée -> convertir la réservation en vente définitive (idempotent)
+    stock_engine.confirm_sale(db, order, reason="Paiement produit confirmé")
 
 
 @router.get("", response_model=list[OrderOut])

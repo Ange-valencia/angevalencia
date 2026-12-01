@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -21,11 +20,11 @@ class ApiClient {
   final http.Client _client;
 
   static String get baseUrl {
-    if (kIsWeb) return const String.fromEnvironment('API_URL', defaultValue: 'https://ravenia.duckdns.org');
     const fromEnv = String.fromEnvironment('API_URL');
     if (fromEnv.isNotEmpty) return fromEnv;
-    if (!Platform.isAndroid) return 'https://ravenia.duckdns.org';
-    return 'https://ravenia.duckdns.org';
+    // UI web : même origine que la page (https://2-29-14-242.sslip.io).
+    if (kIsWeb) return Uri.base.origin;
+    return 'https://2-29-14-242.sslip.io';
   }
 
   String? _token;
@@ -42,8 +41,9 @@ class ApiClient {
         if (_token != null) 'Authorization': 'Bearer $_token',
       };
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
-    final res = await _client.get(_uri(path, query), headers: _headers);
+  Future<dynamic> get(String path, {Map<String, dynamic>? query, bool auth = true}) async {
+    final headers = auth ? _headers : {'Content-Type': 'application/json'};
+    final res = await _client.get(_uri(path, query), headers: headers);
     return _decode(res);
   }
 

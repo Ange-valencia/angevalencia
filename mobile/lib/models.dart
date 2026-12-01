@@ -111,7 +111,7 @@ class Product {
     required this.name,
     this.description,
     required this.priceXof,
-    this.deliveryDelayText = '~2 mois',
+    this.deliveryDelayText = '3 jours',
     this.isFlashOffer = false,
     this.flashDiscountPct,
     this.flashEndsAt,
@@ -144,7 +144,7 @@ class Product {
         name: json['name'],
         description: json['description'],
         priceXof: json['price_xof'],
-        deliveryDelayText: json['delivery_delay_text'] ?? '~2 mois',
+        deliveryDelayText: json['delivery_delay_text'] ?? '3 jours',
         isFlashOffer: json['is_flash_offer'] ?? false,
         flashDiscountPct: json['flash_discount_pct'],
         flashEndsAt: json['flash_ends_at'] != null ? DateTime.tryParse(json['flash_ends_at']) : null,
@@ -316,11 +316,15 @@ class Order {
   final int id;
   final String code;
   final String status;
+  final String trackingStatus;
   final int totalProductXof;
   final int? shippingFeeXof;
   final String shippingFeeStatus;
   final int? cityId;
   final int? companyId;
+  final String? pickupCode;
+  final City? city;
+  final TransportCompany? company;
   final DateTime? paidAt;
   final List<OrderItem> items;
   final List<OrderStatus> statusHistory;
@@ -331,11 +335,15 @@ class Order {
     required this.id,
     required this.code,
     required this.status,
+    this.trackingStatus = 'confirmee',
     required this.totalProductXof,
     this.shippingFeeXof,
     this.shippingFeeStatus = 'pending',
     this.cityId,
     this.companyId,
+    this.pickupCode,
+    this.city,
+    this.company,
     this.paidAt,
     this.items = const [],
     this.statusHistory = const [],
@@ -346,15 +354,31 @@ class Order {
   /// Commande payée (paiement du produit confirmé automatiquement).
   bool get isPaid => paidAt != null;
 
+  /// Reçu de transport disponible : compagnie réelle + code fourni par elle.
+  bool get hasTransportReceipt =>
+      company != null && (pickupCode ?? '').trim().isNotEmpty;
+
+  bool get isTrackingArrived => trackingStatus == 'arrivee_destination';
+
+  bool get hasTrackingException =>
+      trackingStatus == 'annulee' || trackingStatus == 'retour_entrepot';
+
   factory Order.fromJson(Map<String, dynamic> json) => Order(
         id: json['id'],
         code: json['code'],
         status: json['status'],
+        trackingStatus: json['tracking_status'] ??
+            legacyTrackingStatus(json['status'] as String? ?? ''),
         totalProductXof: json['total_product_xof'],
         shippingFeeXof: json['shipping_fee_xof'],
         shippingFeeStatus: json['shipping_fee_status'] ?? 'pending',
         cityId: json['city_id'],
         companyId: json['company_id'],
+        pickupCode: json['pickup_code'],
+        city: json['city'] != null ? City.fromJson(json['city']) : null,
+        company: json['company'] != null
+            ? TransportCompany.fromJson(json['company'])
+            : null,
         paidAt: json['paid_at'] != null ? DateTime.tryParse(json['paid_at']) : null,
         items: ((json['items'] ?? []) as List).map((i) => OrderItem.fromJson(i)).toList(),
         statusHistory:
@@ -415,3 +439,38 @@ const orderStepLabels = {
   'retour_entrepot': 'Retour entrepôt',
   'annulee': 'Annulée',
 };
+
+/// Suivi client AngeValencia : 5 étapes internes, sans GPS ni livreur externe.
+const trackingSteps = [
+  'confirmee',
+  'preparee',
+  'remise_livreur',
+  'en_livraison',
+  'arrivee_destination',
+];
+
+const trackingStepLabels = {
+  'confirmee': 'Commande confirmée',
+  'preparee': 'Colis préparé',
+  'remise_livreur': 'Remis au livreur',
+  'en_livraison': 'En cours de livraison',
+  'arrivee_destination': 'Colis arrivé à destination',
+  'annulee': 'Commande annulée',
+  'retour_entrepot': "Colis retourné à l'entrepôt",
+};
+
+String legacyTrackingStatus(String status) => const {
+      'commande_recue': 'confirmee',
+      'achat_chine': 'preparee',
+      'expedition': 'remise_livreur',
+      'en_transit': 'en_livraison',
+      'arrivee_ci': 'en_livraison',
+      'disponible_compagnie': 'arrivee_destination',
+      'recuperee': 'arrivee_destination',
+      'retour_entrepot': 'retour_entrepot',
+      'annulee': 'annulee',
+    }[status] ??
+    'confirmee';
+
+String trackingLabel(String status) =>
+    trackingStepLabels[status] ?? status;

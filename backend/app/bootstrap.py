@@ -8,6 +8,7 @@ Usage : appelé depuis app/main.py au lancement.
 Note : aucun produit n'est créé ici. Les produits de démonstration ont été
 retirés (ils réapparaissaient après suppression à chaque redémarrage).
 """
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal
@@ -98,9 +99,6 @@ USERS = [
     dict(role="admin", email=None, phone="+2250102030405",
          full_name="AngeValencia",
          password_hash="$2b$12$nXtzeaqUlzgqMUn1sNaMs.edNtYhhXG15VYuqTgX4NnnpFfJMCjHW"),
-    dict(role="client", email=None, phone="+2250708091011",
-         full_name="Awa Kouadio",
-         password_hash="$2b$12$v1jkfT.HvlUS2J.x3Hfb5OIVs0fqBvxq7.a0Bbfd1dJt12oW2YriW"),
 ]
 
 
@@ -169,6 +167,117 @@ def _migrate(db: Session) -> None:
             db.commit()
         except Exception:
             db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+    existing_o = {c["name"] for c in inspect(db.get_bind()).get_columns("orders")}
+    if "pickup_code" not in existing_o:
+        try:
+            db.execute(text("ALTER TABLE orders ADD COLUMN pickup_code VARCHAR(50)"))
+            db.commit()
+        except Exception:
+            db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+
+    _migrate_stock(db, inspect(db.get_bind()))
+
+
+
+def _add_column(db: Session, table: str, column: str, ddl: str) -> None:
+    try:
+        db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        db.commit()
+    except Exception:
+        db.rollback()  # colonne déjà présente
+
+
+def _migrate_stock(db: Session, inspector) -> None:
+    """Migration additive du robot intelligent de stock (jamais destructive)."""
+    product_cols = {c["name"] for c in inspector.get_columns("products")}
+    order_cols = {c["name"] for c in inspector.get_columns("orders")}
+    sm_cols = {c["name"] for c in inspector.get_columns("stock_movements")}
+
+    if "stock_tracking" not in product_cols:
+        _add_column(db, "products", "stock_tracking", "BOOLEAN NOT NULL DEFAULT 0")
+    if "reorder_point" not in product_cols:
+        _add_column(db, "products", "reorder_point", "INTEGER")
+    if "safety_stock" not in product_cols:
+        _add_column(db, "products", "safety_stock", "INTEGER")
+    if "lead_time_days" not in product_cols:
+        _add_column(db, "products", "lead_time_days", "INTEGER")
+    if "purchase_price_xof" not in product_cols:
+        _add_column(db, "products", "purchase_price_xof", "INTEGER")
+    if "supplier_id" not in product_cols:
+        _add_column(db, "products", "supplier_id", "INTEGER")
+    if "supplier_id" not in sm_cols:
+        _add_column(db, "stock_movements", "supplier_id", "INTEGER")
+    if "supplier_name" not in sm_cols:
+        _add_column(db, "stock_movements", "supplier_name", "VARCHAR(200)")
+    # reorder_proposals fournisseur (robot analyse, ne commande pas)
+    try:
+        rp_cols = {c["name"] for c in inspector.get_columns("reorder_proposals")}
+    except Exception:
+        rp_cols = set()
+    if "supplier_id" not in rp_cols:
+        _add_column(db, "reorder_proposals", "supplier_id", "INTEGER")
+    if "supplier_name" not in rp_cols:
+        _add_column(db, "reorder_proposals", "supplier_name", "VARCHAR(200)")
+
+    for col in ("stock_reserved", "stock_confirmed", "stock_released"):
+        if col not in order_cols:
+            _add_column(db, "orders", col, "BOOLEAN NOT NULL DEFAULT 0")
+
+    _ensure_append_only(db)
+
+
+def _ensure_append_only(db: Session) -> None:
+    """Protège les journaux append-only contre UPDATE/DELETE au niveau base."""
+    dialect = db.get_bind().dialect.name
+    append_only_tables = ("stock_movements", "robot_audit_events", "supplier_receipts")
+    for table in append_only_tables:
+        try:
+            if dialect == "sqlite":
+                db.execute(text(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{table}_no_update "
+                    f"BEFORE UPDATE ON {table} BEGIN "
+                    f"SELECT RAISE(ABORT, '{table} est append-only'); END"))
+                db.execute(text(
+                    f"CREATE TRIGGER IF NOT EXISTS trg_{table}_no_delete "
+                    f"BEFORE DELETE ON {table} BEGIN "
+                    f"SELECT RAISE(ABORT, '{table} est append-only'); END"))
+            elif dialect == "postgresql":
+                fn = f"trg_{table}_append_only"
+                db.execute(text(
+                    f"CREATE OR REPLACE FUNCTION {fn}() RETURNS trigger AS $$ "
+                    f"BEGIN RAISE EXCEPTION '{table} est append-only'; END; $$ LANGUAGE plpgsql"))
+                db.execute(text(f"DROP TRIGGER IF EXISTS trg_{table}_no_update ON {table}"))
+                db.execute(text(f"DROP TRIGGER IF EXISTS trg_{table}_no_delete ON {table}"))
+                db.execute(text(
+                    f"CREATE TRIGGER trg_{table}_no_update BEFORE UPDATE ON {table} "
+                    f"FOR EACH ROW EXECUTE FUNCTION {fn}()"))
+                db.execute(text(
+                    f"CREATE TRIGGER trg_{table}_no_delete BEFORE DELETE ON {table} "
+                    f"FOR EACH ROW EXECUTE FUNCTION {fn}()"))
+            db.commit()
+        except Exception:
+            db.rollback()  # déjà présent ou dialecte non supporté
+
+def backfill_order_tracking(db: Session) -> None:
+    """Initialise le suivi client des commandes existantes, sans progression
+    inventée : reprise du statut logistique déjà enregistré."""
+    from .models import Order, OrderTracking, OrderTrackingEvent
+    from .tracking import LEGACY_TRACKING_MAP
+
+    orders = (db.query(Order)
+              .outerjoin(OrderTracking, OrderTracking.order_id == Order.id)
+              .filter(OrderTracking.id.is_(None))
+              .all())
+    for order in orders:
+        status = LEGACY_TRACKING_MAP.get(order.status, "confirmee")
+        db.add(OrderTracking(order_id=order.id, status=status))
+        db.add(OrderTrackingEvent(
+            order_id=order.id,
+            status=status,
+            note="Suivi initialisé à partir du statut existant",
+        ))
+    if orders:
+        db.commit()
 
 
 def backfill_subcategories(db: Session) -> None:
@@ -189,6 +298,12 @@ def backfill_subcategories(db: Session) -> None:
         db.commit()
 
 
+def seed_robot_state(db: Session) -> None:
+    from .models import RobotState
+    if db.get(RobotState, 1) is None:
+        db.add(RobotState(id=1, status="active", config={}))
+
+
 def bootstrap() -> None:
     db = SessionLocal()
     try:
@@ -197,6 +312,8 @@ def bootstrap() -> None:
         seed_categories(db)
         seed_users(db)
         seed_payment_config(db)
+        seed_robot_state(db)
+        backfill_order_tracking(db)
         backfill_subcategories(db)
         db.commit()
     finally:

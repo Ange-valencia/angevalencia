@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  L'icône de notification est référencée uniquement depuis Dart
+  (AndroidInitializationSettings('ic_notification')). Le réducteur de
+  ressources des builds release ne la voit donc pas et la supprime, ce qui
+  fait échouer l'initialisation des notifications avec « invalid_icon ».
+  Cette règle force sa conservation dans l'APK.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification" />

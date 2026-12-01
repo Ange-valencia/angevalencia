@@ -30,16 +30,31 @@ class PaymentConfig {
   final String? waveNumber;
   final String? instructions;
 
-  PaymentConfig({
-    this.orangeMoneyNumber,
-    this.waveNumber,
-    this.instructions,
-  });
+  PaymentConfig({this.orangeMoneyNumber, this.waveNumber, this.instructions});
 
   factory PaymentConfig.fromJson(Map<String, dynamic> json) => PaymentConfig(
         orangeMoneyNumber: json['orange_money_number'],
         waveNumber: json['wave_number'],
         instructions: json['instructions'],
+      );
+}
+
+class TransportCompany {
+  final int id;
+  final String name;
+  final int priority;
+
+  TransportCompany({
+    required this.id,
+    required this.name,
+    this.priority = 99,
+  });
+
+  factory TransportCompany.fromJson(Map<String, dynamic> json) =>
+      TransportCompany(
+        id: json['id'],
+        name: json['name'],
+        priority: json['priority'] ?? 99,
       );
 }
 
@@ -105,8 +120,13 @@ class Category {
         subcategories: ((json['subcategories'] ?? []) as List).cast<String>(),
       );
 
-  Map<String, dynamic> toJson() =>
-      {'name': name, 'icon': icon, 'is_clothing': isClothing, 'sort_order': sortOrder, 'is_active': true};
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'icon': icon,
+        'is_clothing': isClothing,
+        'sort_order': sortOrder,
+        'is_active': true,
+      };
 }
 
 class Product {
@@ -135,7 +155,7 @@ class Product {
     this.description,
     required this.priceXof,
     this.promoPriceXof,
-    this.deliveryDelayText = '~2 mois',
+    this.deliveryDelayText = '3 jours',
     this.isFlashOffer = false,
     this.flashDiscountPct,
     this.flashEndsAt,
@@ -144,7 +164,12 @@ class Product {
     this.images = const [],
     this.sizes = const [],
     this.colors = const [],
+    this.purchasePriceXof,
+    this.stockTracking = false,
   });
+
+  final int? purchasePriceXof;
+  final bool stockTracking;
 
   bool get hasPromo =>
       promoPriceXof != null && promoPriceXof! > 0 && promoPriceXof! < priceXof;
@@ -157,7 +182,7 @@ class Product {
         description: json['description'],
         priceXof: json['price_xof'],
         promoPriceXof: json['promo_price_xof'],
-        deliveryDelayText: json['delivery_delay_text'] ?? '~2 mois',
+        deliveryDelayText: json['delivery_delay_text'] ?? '3 jours',
         isFlashOffer: json['is_flash_offer'] ?? false,
         flashDiscountPct: json['flash_discount_pct'],
         flashEndsAt: json['flash_ends_at'] != null
@@ -174,6 +199,8 @@ class Product {
         colors: ((json['colors'] ?? []) as List)
             .map((c) => c['color_label'] as String)
             .toList(),
+        purchasePriceXof: json['purchase_price_xof'],
+        stockTracking: json['stock_tracking'] ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -194,6 +221,8 @@ class Product {
         'images': images,
         'sizes': sizes,
         'colors': colors,
+        'purchase_price_xof': purchasePriceXof,
+        'stock_tracking': stockTracking,
       };
 }
 
@@ -230,52 +259,95 @@ class OrderItem {
       );
 }
 
+class OrderTrackingEvent {
+  final String status;
+  final String? note;
+  final String? changedByName;
+  final DateTime? changedAt;
+
+  OrderTrackingEvent({
+    required this.status,
+    this.note,
+    this.changedByName,
+    this.changedAt,
+  });
+
+  factory OrderTrackingEvent.fromJson(Map<String, dynamic> json) =>
+      OrderTrackingEvent(
+        status: json['status'],
+        note: json['note'],
+        changedByName: json['changed_by_name'],
+        changedAt: json['changed_at'] != null
+            ? DateTime.tryParse(json['changed_at'])
+            : null,
+      );
+}
+
 class OrderInfo {
   final int id;
   final String code;
   final String status;
+  final String trackingStatus;
   final int totalProductXof;
   final int? shippingFeeXof;
   final String shippingFeeStatus;
   final int? cityId;
   final int? companyId;
+  final String? pickupCode;
+  final TransportCompany? company;
   final AdminUser? user;
   final List<OrderItem> items;
   final List<Payment> payments;
+  final List<OrderTrackingEvent> trackingHistory;
   final DateTime? createdAt;
 
   OrderInfo({
     required this.id,
     required this.code,
     required this.status,
+    this.trackingStatus = 'confirmee',
     required this.totalProductXof,
     this.shippingFeeXof,
     this.shippingFeeStatus = 'pending',
     this.cityId,
     this.companyId,
+    this.pickupCode,
+    this.company,
     this.user,
     this.items = const [],
     this.payments = const [],
+    this.trackingHistory = const [],
     this.createdAt,
   });
+
+  /// Expédition enregistrée : une compagnie réelle + le code qu'elle a fourni.
+  bool get hasTransportReceipt =>
+      company != null && (pickupCode ?? '').trim().isNotEmpty;
 
   factory OrderInfo.fromJson(Map<String, dynamic> json) => OrderInfo(
         id: json['id'],
         code: json['code'],
         status: json['status'],
+        trackingStatus: json['tracking_status'] ??
+            legacyTrackingStatus(json['status'] as String? ?? ''),
         totalProductXof: json['total_product_xof'],
         shippingFeeXof: json['shipping_fee_xof'],
         shippingFeeStatus: json['shipping_fee_status'] ?? 'pending',
         cityId: json['city_id'],
         companyId: json['company_id'],
-        user: json['user'] != null
-            ? AdminUser.fromJson(json['user'])
+        pickupCode: json['pickup_code'],
+        company: json['company'] != null
+            ? TransportCompany.fromJson(json['company'])
             : null,
+        user: json['user'] != null ? AdminUser.fromJson(json['user']) : null,
         items: ((json['items'] ?? []) as List)
             .map((i) => OrderItem.fromJson(i))
             .toList(),
         payments: ((json['payments'] ?? []) as List)
             .map((p) => Payment.fromJson(p))
+            .toList(),
+        trackingHistory: ((json['tracking_history'] ?? []) as List)
+            .map((e) => OrderTrackingEvent.fromJson(e))
             .toList(),
         createdAt: json['created_at'] != null
             ? DateTime.tryParse(json['created_at'])
@@ -334,6 +406,47 @@ const orderStatusLabels = {
 };
 
 String statusLabel(String status) => orderStatusLabels[status] ?? status;
+
+const trackingSteps = [
+  'confirmee',
+  'preparee',
+  'remise_livreur',
+  'en_livraison',
+  'arrivee_destination',
+];
+
+const trackingStepLabels = {
+  'confirmee': 'Commande confirmée',
+  'preparee': 'Colis préparé',
+  'remise_livreur': 'Remis au livreur',
+  'en_livraison': 'En cours de livraison',
+  'arrivee_destination': 'Colis arrivé à destination',
+  'annulee': 'Commande annulée',
+  'retour_entrepot': "Colis retourné à l'entrepôt",
+};
+
+String trackingLabel(String status) => trackingStepLabels[status] ?? status;
+
+String legacyTrackingStatus(String status) =>
+    const {
+      'commande_recue': 'confirmee',
+      'achat_chine': 'preparee',
+      'expedition': 'remise_livreur',
+      'en_transit': 'en_livraison',
+      'arrivee_ci': 'en_livraison',
+      'disponible_compagnie': 'arrivee_destination',
+      'recuperee': 'arrivee_destination',
+      'retour_entrepot': 'retour_entrepot',
+      'annulee': 'annulee',
+    }[status] ??
+    'confirmee';
+
+String? nextTrackingStatus(String status) {
+  final index = trackingSteps.indexOf(status);
+  if (index < 0) return trackingSteps.first;
+  if (index + 1 >= trackingSteps.length) return null;
+  return trackingSteps[index + 1];
+}
 
 String formatDate(DateTime? t) {
   if (t == null) return '';

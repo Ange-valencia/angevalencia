@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../theme.dart';
-import 'forgot_pin_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -14,47 +14,127 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _loginCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _whatsappCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
   bool _registerMode = false;
-  bool _obscurePin = true;
+  bool _codeSent = false;
+  String _sentIdentifier = '';
+  String _sentEmail = '';
 
   @override
   void dispose() {
     _loginCtrl.dispose();
-    _passwordCtrl.dispose();
     _nameCtrl.dispose();
     _emailCtrl.dispose();
-    _whatsappCtrl.dispose();
+    _phoneCtrl.dispose();
+    _codeCtrl.dispose();
     super.dispose();
   }
 
+  String _normalizePhone(String value) {
+    final raw = value.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (raw.isEmpty) return raw;
+    if (raw.startsWith('+')) return raw;
+    if (raw.startsWith('225')) return '+$raw';
+    return '+225$raw';
+  }
+
+  String _identifier() {
+    var identifier = _loginCtrl.text.trim();
+    if (!identifier.contains('@')) {
+      identifier = identifier.replaceAll(RegExp(r'[^0-9+]'), '');
+    }
+    return identifier;
+  }
+
+  void _switchMode(bool register) {
+    setState(() {
+      _registerMode = register;
+      _codeSent = false;
+      _codeCtrl.clear();
+      _sentIdentifier = '';
+      _sentEmail = '';
+    });
+  }
+
   Future<void> _submit() async {
+    if (_codeSent) {
+      await _verifyCode();
+    } else {
+      await _requestCode();
+    }
+  }
+
+  Future<void> _requestCode() async {
     final auth = context.read<AuthProvider>();
-    final password = _passwordCtrl.text.trim();
-    if (password.length != 4) {
-      _snack('Le code doit contenir 4 chiffres');
+    if (_registerMode) {
+      final name = _nameCtrl.text.trim();
+      final email = _emailCtrl.text.trim();
+      final phone = _normalizePhone(_phoneCtrl.text);
+      if (name.length < 2) {
+        _snack('Indique ton nom et prénom');
+        return;
+      }
+      if (!email.contains('@') || !email.contains('.')) {
+        _snack('Adresse e-mail invalide');
+        return;
+      }
+      if (phone.replaceAll(RegExp(r'[^0-9]'), '').length < 8) {
+        _snack('Numéro de téléphone invalide');
+        return;
+      }
+      _sentEmail = email;
+      final ok = await auth.requestRegistrationCode(
+          fullName: name, email: email, phone: phone);
+      if (!mounted) return;
+      if (ok) {
+        setState(() => _codeSent = true);
+        _snack('Code envoyé. Vérifie ta boîte e-mail.');
+      } else {
+        _snack(auth.error ?? "Impossible d'envoyer le code");
+      }
+    } else {
+      final identifier = _identifier();
+      if (identifier.isEmpty) {
+        _snack('Entre ton e-mail ou ton numéro de téléphone');
+        return;
+      }
+      _sentIdentifier = identifier;
+      final ok = await auth.requestLoginCode(identifier: identifier);
+      if (!mounted) return;
+      if (ok) {
+        setState(() => _codeSent = true);
+        _snack('Code envoyé. Vérifie ta boîte e-mail.');
+      } else {
+        _snack(auth.error ?? "Impossible d'envoyer le code");
+      }
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final auth = context.read<AuthProvider>();
+    final code = _codeCtrl.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(code)) {
+      _snack('Saisis le code à 4 chiffres');
       return;
     }
-    bool ok;
-    if (_registerMode) {
-      final identifier = _emailCtrl.text.trim();
-      final whatsapp = _whatsappCtrl.text.trim();
-      ok = await auth.register(
-        fullName: _nameCtrl.text.trim(),
-        email: identifier.contains('@') ? identifier : null,
-        phone: identifier.isNotEmpty && !identifier.contains('@') ? identifier : null,
-        whatsapp: whatsapp.isEmpty ? null : whatsapp,
-        password: password,
-      );
-    } else {
-      ok = await auth.login(identifier: _loginCtrl.text.trim(), password: password);
-    }
+    final ok = _registerMode
+        ? await auth.verifyRegistrationCode(email: _sentEmail, code: code)
+        : await auth.verifyLoginCode(identifier: _sentIdentifier, code: code);
     if (!ok && mounted) {
-      _snack(auth.error ?? 'Échec de la connexion');
+      _snack(auth.error ?? 'Code incorrect');
     }
+  }
+
+  void _modify() {
+    setState(() {
+      _codeSent = false;
+      _codeCtrl.clear();
+      _sentIdentifier = '';
+      _sentEmail = '';
+    });
   }
 
   void _snack(String message) {
@@ -78,16 +158,19 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.directions_boat_filled, size: 64, color: AppColors.orange),
+                  const Icon(Icons.directions_boat_filled,
+                      size: 64, color: AppColors.orange),
                   const SizedBox(height: 8),
                   Text('AngeValencia',
                       textAlign: TextAlign.center,
                       style: textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary)),
                   const SizedBox(height: 4),
                   Text('Produits de Chine, livrés en Côte d\'Ivoire',
                       textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
+                      style: textTheme.bodyMedium
+                          ?.copyWith(color: AppColors.textMuted)),
                   const SizedBox(height: 28),
 
                   SegmentedButton<bool>(
@@ -96,123 +179,131 @@ class _AuthScreenState extends State<AuthScreen> {
                       ButtonSegment(value: true, label: Text('Inscription')),
                     ],
                     selected: {_registerMode},
-                    onSelectionChanged: (s) => setState(() => _registerMode = s.first),
+                    onSelectionChanged: (s) => _switchMode(s.first),
                   ),
                   const SizedBox(height: 20),
 
                   if (_registerMode) ...[
                     TextField(
                       controller: _nameCtrl,
+                      enabled: !_codeSent,
+                      textCapitalization: TextCapitalization.words,
                       decoration: const InputDecoration(
-                        labelText: 'Nom complet',
+                        labelText: 'Nom et prénom',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                     ),
                     const SizedBox(height: 14),
                     TextField(
                       controller: _emailCtrl,
+                      enabled: !_codeSent,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Adresse e-mail',
+                        prefixIcon: Icon(Icons.mail_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _phoneCtrl,
+                      enabled: !_codeSent,
                       keyboardType: TextInputType.phone,
                       decoration: const InputDecoration(
-                        labelText: 'Téléphone ou email',
-                        prefixIconConstraints: BoxConstraints(minWidth: 92),
-                        prefixIcon: Padding(
-                          padding: EdgeInsets.only(left: 12),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('🇨🇮', style: TextStyle(fontSize: 18)),
-                              SizedBox(width: 6),
-                              Text('+225',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textMuted)),
-                            ],
-                          ),
-                        ),
+                        labelText: 'Numéro de téléphone',
+                        prefixIcon: Text('🇨🇮',
+                            style: TextStyle(fontSize: 20)),
                       ),
                     ),
                   ] else ...[
                     TextField(
                       controller: _loginCtrl,
+                      enabled: !_codeSent,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        labelText: 'Email ou téléphone',
-                        prefixIcon: Icon(Icons.phone),
+                        labelText: 'E-mail ou numéro de téléphone',
+                        prefixIcon: Icon(Icons.person_search_outlined),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  if (_registerMode) ...[
-                    TextField(
-                      controller: _whatsappCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Numéro WhatsApp (optionnel)',
-                        prefixIconConstraints: BoxConstraints(minWidth: 92),
-                        prefixIcon: Padding(
-                          padding: EdgeInsets.only(left: 12),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.chat_outlined, size: 18),
-                              SizedBox(width: 6),
-                              Text('+225',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textMuted)),
-                            ],
+                  if (_codeSent) ...[
+                    const SizedBox(height: 14),
+                    Center(
+                      child: SizedBox(
+                        width: 160,
+                        child: TextField(
+                          controller: _codeCtrl,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          textAlign: TextAlign.center,
+                          maxLength: 4,
+                          style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 8),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: 'Code à 4 chiffres',
+                            counterText: '',
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 14),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        TextButton(
+                          onPressed: auth.loading ? null : _modify,
+                          child: const Text('Modifier'),
+                        ),
+                        TextButton(
+                          onPressed: auth.loading ? null : _requestCode,
+                          child: const Text('Renvoyer le code'),
+                        ),
+                      ],
+                    ),
                   ],
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: _obscurePin,
-                    keyboardType: TextInputType.number,
-                    maxLength: 4,
-                    decoration: InputDecoration(
-                      labelText: 'Code',
-                      hintText: '••••',
-                      counterText: '',
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                            _obscurePin ? Icons.visibility_off : Icons.visibility),
-                        onPressed: () =>
-                            setState(() => _obscurePin = !_obscurePin),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (!_registerMode)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () async {
-                          final result = await Navigator.of(context).push<String>(
-                              MaterialPageRoute(
-                                  builder: (_) => const ForgotPinScreen()));
-                          if (result != null) _snack(result);
-                        },
-                        child: const Text('Code oublié ?'),
-                      ),
-                    ),
+                  const SizedBox(height: 14),
                   Text(
-                    'Livraison estimée à environ 2 mois depuis la Chine.\n'
+                    _codeSent
+                        ? (_registerMode
+                            ? 'Saisis le code reçu par e-mail pour activer ton compte.'
+                            : 'Saisis le code reçu par e-mail pour te connecter.')
+                        : _registerMode
+                            ? 'Un code à 4 chiffres sera envoyé par e-mail pour '
+                                'vérifier ton adresse. Aucun mot de passe.'
+                            : 'Pas de mot de passe : un code à 4 chiffres sera '
+                                'envoyé à l\'e-mail associé à ton compte.',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Livraison estimée à 3 jours.\n'
                     'Récupération en compagnie de transport.',
                     textAlign: TextAlign.center,
-                    style: textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                    style: textTheme.bodySmall
+                        ?.copyWith(color: AppColors.textMuted),
                   ),
                   const SizedBox(height: 20),
                   FilledButton(
                     onPressed: auth.loading ? null : _submit,
                     child: auth.loading
                         ? const SizedBox(
-                            height: 20, width: 20,
+                            height: 20,
+                            width: 20,
                             child: CircularProgressIndicator(
                                 strokeWidth: 2, color: Colors.white))
-                        : Text(_registerMode ? 'Créer mon compte' : 'Se connecter'),
+                        : Text(_codeSent
+                            ? 'Valider le code'
+                            : 'Recevoir le code'),
                   ),
                 ],
               ),

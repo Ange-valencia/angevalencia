@@ -10,6 +10,8 @@ import 'orders_screen.dart';
 import 'payment_settings_screen.dart';
 import 'pin_resets_screen.dart';
 import 'products_screen.dart';
+import 'stock_robot_screen.dart';
+import 'suppliers_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -61,6 +63,22 @@ class DashboardScreen extends StatelessWidget {
                 color: AppColors.orange,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const ProductsScreen())),
+              ),
+              _Tile(
+                icon: Icons.factory_outlined,
+                label: 'Fournisseurs',
+                subtitle: 'Infos & approvisionnement',
+                color: const Color(0xFF00695C),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const SuppliersScreen())),
+              ),
+              _Tile(
+                icon: Icons.smart_toy_outlined,
+                label: 'ROBOT INTELLIGENT DE STOCK',
+                subtitle: 'Auto-pilotage stock',
+                color: const Color(0xFF6A1B9A),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const StockRobotScreen())),
               ),
               _Tile(
                 icon: Icons.category_outlined,

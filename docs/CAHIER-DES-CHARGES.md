@@ -33,7 +33,7 @@ AngeValencia est une marketplace mobile/web qui permet aux clients en Côte d'Iv
 - Mise en avant possible de **promotions / offres flash** (avec compte à rebours).
 
 ### 3.3 Délai de livraison
-- Délai de livraison estimé (**~2 mois**) affiché clairement :
+- Délai de livraison estimé (**3 jours**) affiché clairement :
   - sur la fiche produit, **et**
   - avant la validation de la commande.
 - Suivi de commande par étapes :

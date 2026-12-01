@@ -12,8 +12,16 @@ mobile/build/
 mobile/.dart_tool/
 mobile/.flutter-plugins*
 mobile/android/.gradle/
+mobile/android/build/
 mobile/.idea/
 mobile/*.iml
+mobile_admin/build/
+mobile_admin/.dart_tool/
+mobile_admin/.flutter-plugins*
+mobile_admin/android/.gradle/
+mobile_admin/android/build/
+mobile_admin/.idea/
+mobile_admin/*.iml
 
 # Divers
 .DS_Store

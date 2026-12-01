@@ -9,7 +9,7 @@
 - Logo (icône avion/sac) orange, bas de page beige.
 - Onglets segmentés : **Connexion** | **Inscription**.
 - Champs : identifiant (email OU téléphone +225), code PIN 4 chiffres (+ nom en inscription).
-- Bandeau rappel discret : « Livraison estimée ~2 mois · Récupération en compagnie de transport ».
+- Bandeau rappel discret : « Livraison estimée 3 jours · Récupération en compagnie de transport ».
 
 ### 2. Accueil
 - **Bannière promo** (dégradé orange foncé) : « La Chine, à portée de main » + CTA « Découvrir ».
@@ -20,7 +20,7 @@
 
 ### 3. Fiche produit
 - Galerie photos (swipe), nom, prix barré + prix réduit si offre flash.
-- Encadré **délai de livraison** « ~2 mois » + note récupération compagnie (info avant achat).
+- Encadré **délai de livraison** « 3 jours » + note récupération compagnie (info avant achat).
 - **Tailles disponibles** (vêtements/chaussures) : chips (S, M, L, XL…).
 - Description, sélecteur de quantité, bouton « Ajouter au panier ».
 
@@ -35,7 +35,7 @@
 - **Compagnie de transport** : pré-sélection automatique (priorité UTB → CTE → SBTA),
   choix possible si plusieurs compagnies desservent la ville (D1).
 - **Méthode de paiement produit** : Orange Money | Wave.
-- Encadré info orange : livraison ~2 mois + frais de transport payés à l'arrivée.
+- Encadré info orange : livraison 3 jours + frais de transport payés à l'arrivée.
 - CTA : « Payer X FCFA ».
 
 ### 6. Suivi de commande (détail)
@@ -66,7 +66,7 @@
 ### 11. Catalogue
 - Liste produits (recherche, filtre catégorie).
 - Formulaire produit : nom, catégorie, prix FCFA, description, photos,
-  **délai de livraison (éditable, défaut ~2 mois)**, flags offre flash/`%`/fin et populaire.
+  **délai de livraison (éditable, défaut 3 jours)**, flags offre flash/`%`/fin et populaire.
 - **Tailles** : ajout/suppression de tailles pour vêtements/chaussures.
 
 ### 12. Catégories

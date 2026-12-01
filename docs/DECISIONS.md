@@ -31,7 +31,7 @@ Statut des décisions : initiales, réversibles. Chaque décision est enregistr�
 
 ## D3. Délai de livraison affiché
 
-**Décision** : valeur **fixe globale « ~2 mois »** pour le MVP, stockée en configuration du catalogue (éditable par l'admin). Affichée :
+**Décision** : valeur **fixe globale « 3 jours »** pour le MVP, stockée en configuration du catalogue (éditable par l'admin). Affichée :
 - sur chaque fiche produit ;
 - dans le récapitulatif juste avant validation de la commande.
 

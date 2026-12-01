@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../core/external_links.dart';
 
 import '../models.dart';
 import '../theme.dart';
@@ -33,8 +33,7 @@ class PaymentInstructions extends StatelessWidget {
 
   Future<void> _openUssd() async {
     try {
-      await launchUrl(Uri.parse(_dialUri),
-          mode: LaunchMode.externalApplication);
+      await openExternal(_dialUri);
     } catch (_) {
       // si l'appel USSD échoue, l'utilisateur suit les étapes manuellement
     }

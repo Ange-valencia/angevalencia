@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../core/external_links.dart';
 
 import '../models.dart';
 import '../theme.dart';
@@ -24,9 +24,7 @@ class OrderConfirmationScreen extends StatelessWidget {
       '(${formatXof(order.totalProductXof)}). Merci de confirmer la réception.',
     );
     final uri = Uri.parse('https://wa.me/?text=$text');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    await openExternal(uri.toString());
   }
 
   @override

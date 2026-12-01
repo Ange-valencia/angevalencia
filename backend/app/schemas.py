@@ -6,25 +6,39 @@ from pydantic import BaseModel, EmailStr, Field
 # ---------------------------------------------------------------- auth
 class RegisterIn(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr | None = None
-    phone: str | None = Field(
-        default=None, pattern=r"^(\+?225)?[0-9]{8,10}$", description="Numéro ivoirien +225")
-    whatsapp: str | None = Field(
-        default=None, pattern=r"^(\+?225)?[0-9]{8,10}$", description="Numéro WhatsApp")
-    password: str = Field(pattern=r"^\d{4}$", min_length=4, max_length=4,
-                          description="Code PIN à 4 chiffres")
+    email: EmailStr
+    phone: str = Field(pattern=r"^(\+?225)?[0-9]{8,10}$",
+                       description="Numéro ivoirien +225")
 
     model_config = {
         "json_schema_extra": {
             "examples": [
-                {"full_name": "Awa Kouadio", "phone": "+2250708091011",
-                 "whatsapp": "0708091011",
-                 "password": "1234"},
                 {"full_name": "Awa Kouadio", "email": "awa@exemple.ci",
-                 "password": "1234"},
+                 "phone": "+2250708091011"},
             ]
         }
     }
+
+
+class RegisterVerifyIn(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{4}$", min_length=4, max_length=4,
+                      description="Code OTP à 4 chiffres reçu par e-mail")
+
+
+class FindAccountIn(BaseModel):
+    identifier: str = Field(min_length=3,
+                            description="Email ou téléphone du compte client")
+
+
+class LoginRequestIn(BaseModel):
+    identifier: str = Field(min_length=3,
+                            description="Email ou téléphone du compte client")
+
+
+class LoginVerifyIn(LoginRequestIn):
+    code: str = Field(pattern=r"^\d{4}$", min_length=4, max_length=4,
+                      description="Code OTP à 4 chiffres reçu par e-mail")
 
 
 class LoginIn(BaseModel):
@@ -48,6 +62,15 @@ class UserOut(BaseModel):
 class AuthOut(BaseModel):
     token: str
     user: UserOut
+
+
+class HandoffExchangeIn(BaseModel):
+    code: str = Field(min_length=20, max_length=200)
+
+
+class HandoffOut(BaseModel):
+    code: str
+    expires_in: int
 
 
 class ProfileUpdateIn(BaseModel):
@@ -122,6 +145,36 @@ class ProductImageOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ProductVariantIn(BaseModel):
+    size_label: str | None = None
+    color_label: str | None = None
+    name: str | None = None
+    sku: str | None = None
+    quantity: int = Field(default=0, ge=0)        # quantité réellement réceptionnée
+    purchase_price_xof: int | None = Field(default=None, ge=0)  # prix d'achat variante
+    reorder_point: int | None = Field(default=None, ge=0)
+    safety_stock: int | None = Field(default=None, ge=0)
+
+
+class ProductVariantOut(BaseModel):
+    id: int
+    product_id: int
+    size_label: str = ""
+    color_label: str = ""
+    variant_label: str = ""
+    sku: str | None = None
+    name: str | None = None
+    is_active: bool = True
+    on_hand: int = 0
+    reserved: int = 0
+    damaged: int = 0
+    available: int = 0
+    reorder_point: int | None = None
+    safety_stock: int | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class ProductOut(BaseModel):
     id: int
     category_id: int | None = None
@@ -141,6 +194,18 @@ class ProductOut(BaseModel):
     colors: list[ProductColorOut] = []
     average_rating: float | None = None
     review_count: int = 0
+    # robot intelligent de stock
+    stock_tracking: bool = False
+    stock_on_hand: int = 0
+    stock_reserved: int = 0
+    stock_available: int = 0
+    in_stock: bool = True
+    reorder_point: int | None = None
+    safety_stock: int | None = None
+    lead_time_days: int | None = None
+    purchase_price_xof: int | None = None
+    supplier_id: int | None = None
+    variants: list[ProductVariantOut] = []
 
     model_config = {"from_attributes": True}
 
@@ -161,6 +226,18 @@ class ProductIn(BaseModel):
     images: list[str] = []
     sizes: list[str] = []
     colors: list[str] = []
+    # robot intelligent de stock
+    stock_tracking: bool = False
+    reorder_point: int | None = Field(default=None, ge=0)
+    safety_stock: int | None = Field(default=None, ge=0)
+    lead_time_days: int | None = Field(default=None, ge=0)
+    # prix d'achat (coût fournisseur) + fournisseur + réception
+    purchase_price_xof: int | None = Field(default=None, ge=0)
+    supplier_id: int | None = None
+    # quantité réellement réceptionnée (entrée de stock automatique par le robot)
+    initial_stock: int | None = Field(default=None, ge=0)
+    # variantes individuelles avec quantités réceptionnées
+    variants: list[ProductVariantIn] = []
 
 
 # ---------------------------------------------------------------- commandes
@@ -231,11 +308,15 @@ class OrderOut(BaseModel):
     id: int
     code: str
     status: str
+    tracking_status: str = "confirmee"
     total_product_xof: int
     shipping_fee_xof: int | None = None
     shipping_fee_status: str
     city_id: int | None = None
     company_id: int | None = None
+    pickup_code: str | None = None
+    city: CityOut | None = None
+    company: CompanyOut | None = None
     paid_at: datetime | None = None
     user: UserOut | None = None
     items: list[OrderItemOut] = []
@@ -246,11 +327,41 @@ class OrderOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrderTrackingEventOut(BaseModel):
+    status: str
+    note: str | None = None
+    changed_by_name: str | None = None
+    changed_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AdminOrderOut(OrderOut):
+    tracking_history: list[OrderTrackingEventOut] = []
+
+
 class OrderStatusUpdateIn(BaseModel):
     status: str = Field(min_length=3, max_length=30)
     shipping_fee_xof: int | None = Field(default=None, gt=0,
                                          description="Obligatoire à 'disponible_compagnie'")
     note: str | None = None
+
+
+class ShipmentIn(BaseModel):
+    """Expédition remise à une compagnie partenaire.
+
+    Le code de récupération est généré par la compagnie : il est saisi ici
+    tel quel et n'est jamais produit par AngeValencia.
+    """
+    company_id: int
+    pickup_code: str = Field(min_length=1, max_length=50,
+                             description="Code exact communiqué par la compagnie")
+    note: str | None = Field(default=None, max_length=500)
+
+
+class OrderTrackingUpdateIn(BaseModel):
+    status: str = Field(min_length=3, max_length=30)
+    note: str | None = Field(default=None, max_length=500)
 
 
 class ShippingPaymentIn(BaseModel):

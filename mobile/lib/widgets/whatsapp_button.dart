@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:path_drawing/path_drawing.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../core/external_links.dart';
 
 class WhatsAppButton extends StatelessWidget {
   const WhatsAppButton({super.key, this.bottom = 24, this.right = 16});
@@ -19,7 +19,7 @@ class WhatsAppButton extends StatelessWidget {
     ];
     for (final uri in candidates) {
       try {
-        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (await openExternal(uri.toString())) {
           return;
         }
       } catch (_) {

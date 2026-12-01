@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60 * 24 * 30  # session longue pour mobiles
 
     # Délai affiché sur les fiches produits / avant commande (D3)
-    default_delivery_delay: str = "~2 mois"
+    default_delivery_delay: str = "3 jours"
 
     # Règle retours (D2) : jours de garde du colis
     collection_grace_days: int = 14
@@ -26,6 +26,22 @@ class Settings(BaseSettings):
     admin_phone: str = ""
     admin_password: str = ""
     admin_name: str = "AngeValencia"
+
+    # Envoi des codes OTP par e-mail via l'API transactionnelle Brevo.
+    # La clé est lue uniquement depuis l'environnement (.env serveur), jamais
+    # codée en dur ni incluse dans un APK.
+    brevo_api_key: str = ""
+    brevo_api_url: str = "https://api.brevo.com/v3/smtp/email"
+    brevo_sender_email: str = ""
+    brevo_sender_name: str = "AngeValencia"
+
+    otp_expire_minutes: int = 10
+    otp_resend_seconds: int = 60
+    otp_max_attempts: int = 5
+
+    # Transfert de session natif -> interface web distante (WebView).
+    # Code à usage unique, courte durée de vie, transmis via le fragment d'URL.
+    handoff_ttl_seconds: int = 60
 
 
 settings = Settings()

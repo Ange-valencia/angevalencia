@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
+import '../core/external_links.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../whatsapp.dart';
@@ -57,7 +57,7 @@ class _PinResetsScreenState extends State<PinResetsScreen> {
     }
     final uri = Uri.parse(
         'https://wa.me/$number?text=${Uri.encodeComponent('Code de déverrouillage AngeValencia : ${req.code}')}');
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    if (!await openExternal(uri.toString())) {
       _snack('Impossible d’ouvrir WhatsApp');
     }
   }

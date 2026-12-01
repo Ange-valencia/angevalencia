@@ -10,14 +10,20 @@ from sqlalchemy.orm import Session
 from ..core.dependencies import require_admin
 from ..core.security import create_access_token, hash_password, verify_password
 from ..database import get_db
-from ..models import (Category, Notification, Order, OrderItem,
-                      OrderStatusHistory, Payment, PaymentConfig, PinResetRequest,
-                      Product, ProductColor, ProductImage, ProductSize, User)
-from ..schemas import (AdminLoginIn, AdminPasswordChangeIn, AdminProfileUpdateIn,
-                       AuthOut, CategoryIn, CategoryOut, OrderOut,
-                       OrderStatusUpdateIn, PaymentConfigOut, PaymentConfigUpdateIn,
-                       PinResetRequestOut, ProductIn, ProductOut, UserOut)
+from ..models import (Category, CompanyServesCity, Notification, Order,
+                      OrderItem, OrderStatusHistory, OrderTracking, Payment,
+                      PaymentConfig, PinResetRequest, Product, ProductColor,
+                      ProductImage, ProductSize, TransportCompany, User)
+from ..schemas import (AdminLoginIn, AdminOrderOut, AdminPasswordChangeIn,
+                       AdminProfileUpdateIn, AuthOut, CategoryIn, CategoryOut,
+                       OrderOut, OrderStatusUpdateIn, OrderTrackingUpdateIn,
+                       PaymentConfigOut, PaymentConfigUpdateIn, PinResetRequestOut,
+                       ProductIn, ProductOut, ShipmentIn, UserOut)
+from ..shipping import PARTNER_COMPANY_NAMES, normalize_pickup_code
 from ..subcategories import subcategories_of
+from ..tracking import TRACKING_STEPS, set_tracking_status
+from ..robot import stock as stock_engine
+from ..robot.stock import InsufficientStock, StockError
 
 router = APIRouter()
 
@@ -201,7 +207,7 @@ def list_products(category_id: int | None = None, subcategory: str | None = None
 
 @router.post("/products", response_model=ProductOut)
 def create_product(data: ProductIn, db: Session = Depends(get_db),
-                   _: User = Depends(require_admin)):
+                   admin: User = Depends(require_admin)):
     if data.category_id and db.get(Category, data.category_id) is None:
         raise HTTPException(400, "Catégorie inconnue")
 
@@ -211,12 +217,18 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
         name=data.name,
         description=data.description,
         price_xof=data.price_xof,
-        delivery_delay_text=data.delivery_delay_text or "~2 mois",
+        delivery_delay_text=data.delivery_delay_text or "3 jours",
         is_flash_offer=data.is_flash_offer,
         flash_discount_pct=data.flash_discount_pct,
         flash_ends_at=data.flash_ends_at,
         is_popular=data.is_popular,
         is_active=data.is_active,
+        stock_tracking=data.stock_tracking,
+        reorder_point=data.reorder_point,
+        safety_stock=data.safety_stock,
+        lead_time_days=data.lead_time_days,
+        purchase_price_xof=data.purchase_price_xof,
+        supplier_id=data.supplier_id,
     )
     db.add(product)
     db.flush()
@@ -227,6 +239,9 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
         db.add(ProductSize(product_id=product.id, size_label=label, position=position))
     for position, label in enumerate(data.colors):
         db.add(ProductColor(product_id=product.id, color_label=label, position=position))
+    db.flush()
+
+    _record_reception(db, product, data, actor=admin)
 
     db.commit()
     db.refresh(product)
@@ -242,8 +257,14 @@ def update_product(product_id: int, data: ProductIn, db: Session = Depends(get_d
     if data.category_id and db.get(Category, data.category_id) is None:
         raise HTTPException(400, "Catégorie inconnue")
 
-    for key, value in data.model_dump(exclude={"images", "sizes", "colors"}).items():
+    for key, value in data.model_dump(exclude={"images", "sizes", "colors", "stock_tracking", "reorder_point", "safety_stock", "lead_time_days", "purchase_price_xof", "supplier_id", "initial_stock", "variants"}).items():
         setattr(product, key, value)
+    # prix d'achat + fournisseur : mis à jour uniquement si explicitement fournis
+    _fields_set = data.model_fields_set
+    if "purchase_price_xof" in _fields_set:
+        product.purchase_price_xof = data.purchase_price_xof
+    if "supplier_id" in _fields_set:
+        product.supplier_id = data.supplier_id
 
     old_images = db.query(ProductImage).filter(ProductImage.product_id == product.id).all()
     for image in old_images:
@@ -276,22 +297,190 @@ def delete_product(product_id: int, db: Session = Depends(get_db),
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(404, "Produit introuvable")
+    from ..models import StockMovement, ProductVariant
     if db.query(OrderItem).filter(OrderItem.product_id == product_id).first():
         product.is_active = False  # soft delete si déjà commandé
+        db.commit()
+        return
+    # protéger le journal append-only & l'intégrité stock : soft delete si historique
+    if db.query(StockMovement).filter(StockMovement.product_id == product_id).first():
+        product.is_active = False
+        db.commit()
+        return
+    if db.query(ProductVariant).filter(ProductVariant.product_id == product_id).first():
+        product.is_active = False
         db.commit()
         return
     db.delete(product)
     db.commit()
 
 
+
+def _record_reception(db: Session, product: Product, data, actor=None) -> None:
+    """Admin a réceptionné des marchandises : le robot enregistre les entrées de stock
+    automatiquement et actualise les quantités disponibles. Le produit suivi est activé."""
+    from ..robot import stock as stock_engine
+    received_any = False
+    product_id = product.id
+    supplier_id = getattr(product, "supplier_id", None)
+    purchase_default = getattr(product, "purchase_price_xof", None)
+
+    # variantes individuelles avec quantités réceptionnées
+    for v in getattr(data, "variants", []) or []:
+        qty = int(getattr(v, "quantity", 0) or 0)
+        if qty <= 0:
+            # créer quand même la variante (stock 0) pour la gestion individuelle
+            stock_engine.get_or_create_variant(db, product_id, v.size_label, v.color_label, name=v.name)
+            if v.sku or v.reorder_point is not None or v.safety_stock is not None:
+                variant = stock_engine.find_variant(db, product_id, v.size_label, v.color_label)
+                if variant is not None:
+                    if v.sku: variant.sku = v.sku
+                    if v.reorder_point is not None: variant.reorder_point = v.reorder_point
+                    if v.safety_stock is not None: variant.safety_stock = v.safety_stock
+            continue
+        stock_engine.receive_stock(
+            db, product_id=product_id, quantity=qty, size_label=v.size_label, color_label=v.color_label,
+            origin="admin", justification="Réception marchandises / ajout produit", reference=product.name,
+            reference_type="product_reception", actor=actor, supplier_id=supplier_id,
+            purchase_price_xof=(v.purchase_price_xof if v.purchase_price_xof is not None else purchase_default),
+        )
+        variant = stock_engine.find_variant(db, product_id, v.size_label, v.color_label)
+        if variant is not None:
+            if v.sku: variant.sku = v.sku
+            if v.name: variant.name = v.name
+            if v.reorder_point is not None: variant.reorder_point = v.reorder_point
+            if v.safety_stock is not None: variant.safety_stock = v.safety_stock
+        received_any = True
+
+    # quantité réellement réceptionnée au niveau produit (sans variante explicite)
+    initial = getattr(data, "initial_stock", None)
+    has_variation = bool((getattr(data, "sizes", []) or []) or (getattr(data, "colors", []) or []))
+    if initial and initial > 0 and not (getattr(data, "variants", []) or []) and not has_variation:
+        # quantité produit-level (produit sans taille/couleur)
+        stock_engine.receive_stock(
+            db, product_id=product_id, quantity=int(initial), origin="admin",
+            justification="Réception marchandises / ajout produit", reference=product.name,
+            reference_type="product_reception", actor=actor, supplier_id=supplier_id, purchase_price_xof=purchase_default,
+        )
+        received_any = True
+
+    if received_any or getattr(data, "stock_tracking", False) or getattr(data, "initial_stock", None) or (getattr(data, "variants", []) or []):
+        product.stock_tracking = True
+
 # ---------------------------------------------------------------- commandes & suivi
 @router.get("/orders", response_model=list[OrderOut])
-def list_orders(status: str | None = None, db: Session = Depends(get_db),
+def list_orders(status: str | None = None, tracking_status: str | None = None,
+                db: Session = Depends(get_db),
                 _: User = Depends(require_admin)):
     query = db.query(Order)
     if status:
         query = query.filter(Order.status == status)
+    if tracking_status:
+        query = (query.join(OrderTracking,
+                            OrderTracking.order_id == Order.id)
+                 .filter(OrderTracking.status == tracking_status))
     return [OrderOut.model_validate(o) for o in query.order_by(Order.id.desc()).all()]
+
+
+@router.get("/orders/{order_id}", response_model=AdminOrderOut)
+def get_order(order_id: int, db: Session = Depends(get_db),
+              _: User = Depends(require_admin)):
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(404, "Commande introuvable")
+    return AdminOrderOut.model_validate(order)
+
+
+@router.put("/orders/{order_id}/shipment", response_model=AdminOrderOut)
+def record_shipment(order_id: int, data: ShipmentIn,
+                    db: Session = Depends(get_db),
+                    admin: User = Depends(require_admin)):
+    """Enregistre l'expédition : une compagnie partenaire + son code réel.
+
+    Le code de récupération est communiqué par la compagnie. Aucun code n'est
+    généré ni complété par AngeValencia.
+    """
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(404, "Commande introuvable")
+
+    company = db.get(TransportCompany, data.company_id)
+    if company is None or not company.is_active:
+        raise HTTPException(400, "Compagnie de transport inconnue ou inactive")
+    if company.name not in PARTNER_COMPANY_NAMES:
+        raise HTTPException(400, "Compagnie non partenaire (UTB, CTE ou SBTA attendue)")
+
+    if order.city_id is not None:
+        serves_city = (db.query(CompanyServesCity)
+                       .filter(CompanyServesCity.company_id == company.id,
+                               CompanyServesCity.city_id == order.city_id)
+                       .first())
+        if serves_city is None:
+            raise HTTPException(
+                400, "Cette compagnie ne dessert pas la ville de récupération")
+
+    pickup_code = normalize_pickup_code(data.pickup_code)
+    if not pickup_code:
+        raise HTTPException(
+            400, "Saisissez le code de récupération exact fourni par la compagnie "
+                 "(AngeValencia n'en génère aucun)")
+
+    changed = order.company_id != company.id or order.pickup_code != pickup_code
+    order.company_id = company.id
+    order.pickup_code = pickup_code
+
+    # Première expédition : le statut logistique historique avance d'un cran.
+    _was_pre_shipping = order.status in ("commande_recue", "achat_chine")
+    if _was_pre_shipping:
+        order.status = "expedition"
+
+    note = data.note or (
+        f"Expédition enregistrée — compagnie {company.name}, "
+        f"code de récupération fourni par la compagnie.")
+    db.add(OrderStatusHistory(order_id=order.id, status=order.status, note=note))
+
+    # commande confirmée -> convertir la réservation en vente définitive (idempotent)
+    if _was_pre_shipping:
+        try:
+            stock_engine.confirm_sale(db, order, actor=admin, reason="Expédition enregistrée")
+        except (InsufficientStock, StockError) as exc:
+            db.rollback()
+            raise HTTPException(409, str(exc)) from exc
+
+    if changed:
+        db.add(Notification(
+            user_id=order.user_id,
+            order_id=order.id,
+            type="transport_receipt",
+            title="Reçu de transport disponible",
+            body=(f"Votre colis est confié à la compagnie {company.name}. "
+                  f"Code de récupération : {pickup_code}. "
+                  f"Présentez ce reçu ou ce code au guichet de la compagnie."),
+        ))
+
+    db.commit()
+    db.refresh(order)
+    return AdminOrderOut.model_validate(order)
+
+
+@router.put("/orders/{order_id}/tracking", response_model=AdminOrderOut)
+def update_order_tracking(order_id: int, data: OrderTrackingUpdateIn,
+                          db: Session = Depends(get_db),
+                          admin: User = Depends(require_admin)):
+    order = db.get(Order, order_id)
+    if order is None:
+        raise HTTPException(404, "Commande introuvable")
+    if data.status not in TRACKING_STEPS:
+        raise HTTPException(400, "Statut de suivi invalide")
+
+    try:
+        set_tracking_status(db, order, data.status, actor=admin, note=data.note)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    db.commit()
+    db.refresh(order)
+    return AdminOrderOut.model_validate(order)
 
 
 @router.put("/orders/{order_id}/status", response_model=OrderOut)
@@ -304,8 +493,13 @@ def update_order_status(order_id: int, data: OrderStatusUpdateIn,
     if data.status not in VALID_LIVRAISON_STATUSES:
         raise HTTPException(400, "Statut de livraison invalide")
 
-    # Frais de transport : obligatoires à l'étape 'disponible_compagnie'
+    # Frais de transport : obligatoires à l'étape 'disponible_compagnie'.
+    # L'expédition (compagnie + code fourni par elle) doit déjà être enregistrée.
     if data.status == "disponible_compagnie":
+        if not order.company_id or not normalize_pickup_code(order.pickup_code):
+            raise HTTPException(
+                400, "Enregistrez d'abord l'expédition avec la compagnie et le "
+                     "code de récupération fourni par elle (section Expédition).")
         if data.shipping_fee_xof is None:
             raise HTTPException(400, "Les frais de transport sont requis (shipping_fee_xof)")
         order.shipping_fee_xof = data.shipping_fee_xof
@@ -318,9 +512,34 @@ def update_order_status(order_id: int, data: OrderStatusUpdateIn,
 
     db.add(OrderStatusHistory(order_id=order.id, status=data.status, note=data.note))
 
+    # Les exceptions logistiques sont aussi visibles dans le suivi client.
+    # Les autres statuts historiques restent indépendants de la progression.
+    if data.status in ("annulee", "retour_entrepot"):
+        set_tracking_status(db, order, data.status, actor=admin, note=data.note)
+
+    # ------------------------- robot intelligent de stock -----------------
+    try:
+        if data.status == "achat_chine" and old_status != "achat_chine":
+            # commande confirmée -> déduction automatique (idempotent)
+            stock_engine.confirm_sale(db, order, actor=admin, reason="Commande confirmée")
+        elif data.status == "annulee" and old_status != "annulee":
+            # annulation -> libération des réservations + réintégration si les biens ne sont pas partis
+            stock_engine.cancel_order(db, order, actor=admin, reason=data.note or "Commande annulée",
+                                      prior_status=old_status)
+        elif data.status == "retour_entrepot" and old_status != "retour_entrepot":
+            # produit retourné -> réintégration seulement après validation d'état (robot/admin)
+            stock_engine.register_return(db, order, actor=admin, note=data.note)
+    except (InsufficientStock, StockError) as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+
     _notify_order_status(db, order, admin)
 
-    db.commit()
+    try:
+        db.commit()
+    except (InsufficientStock, StockError) as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
     db.refresh(order)
     return OrderOut.model_validate(order)
 
@@ -347,9 +566,16 @@ def _notify_order_status(db: Session, order: Order, admin: User) -> None:
     }
     title = labels.get(order.status, order.status)
     body = None
-    if order.status == "disponible_compagnie" and order.shipping_fee_xof:
-        body = (f"Votre colis est disponible. "
+    if order.status == "disponible_compagnie":
+        parts = []
+        if order.company is not None:
+            parts.append(f"Compagnie : {order.company.name}.")
+        if normalize_pickup_code(order.pickup_code):
+            parts.append(f"Code de récupération : {order.pickup_code}.")
+        if order.shipping_fee_xof:
+            parts.append(
                 f"Frais de transport à payer : {order.shipping_fee_xof:,} FCFA.")
+        body = " ".join(parts) or None
     db.add(Notification(user_id=order.user_id, order_id=order.id,
                         title=title, body=body, type="order_status"))
 
@@ -394,12 +620,17 @@ def confirm_payment(payment_id: int, db: Session = Depends(get_db),
     _confirm_payment(db, payment, f"manual-{payment_id}")
 
     order = db.get(Order, payment.order_id)
-    if payment.type == "product" and order.shipping_fee_status == "pending":
+    if payment.type == "product":
         if order.paid_at is None:
-            from datetime import datetime
-            order.paid_at = datetime.now(timezone.utc)
-        db.add(OrderStatusHistory(order_id=order.id, status="commande_recue",
-                                  note="Paiement du produit confirmé"))
+            order.paid_at = payment.confirmed_at
+        db.add(OrderStatusHistory(order_id=order.id, status="payee",
+                                  note="Paiement du produit confirmé manuellement"))
+        # commande confirmée -> convertir la réservation en vente définitive (idempotent)
+        try:
+            stock_engine.confirm_sale(db, order, reason="Paiement produit confirmé")
+        except (InsufficientStock, StockError) as exc:
+            db.rollback()
+            raise HTTPException(409, str(exc)) from exc
     elif payment.type == "shipping":
         order.shipping_fee_status = "paid"
         db.add(OrderStatusHistory(order_id=order.id, status=order.status,

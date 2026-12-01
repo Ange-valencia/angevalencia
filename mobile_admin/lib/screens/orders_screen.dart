@@ -6,7 +6,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'order_detail_screen.dart';
 
-final _statuses = orderStatusLabels.keys.toList();
+const _statuses = trackingSteps;
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
@@ -26,8 +26,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<List<OrderInfo>> _load() async {
-    final res = await context.read<ApiClient>().get('/admin/orders',
-        query: _filter == null ? null : {'status': _filter});
+    final res = await context.read<ApiClient>().get(
+      '/admin/orders',
+      query: _filter == null ? null : {'tracking_status': _filter},
+    );
     return (res as List).map((o) => OrderInfo.fromJson(o)).toList();
   }
 
@@ -56,14 +58,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   onSelected: (_) => _setFilter(null),
                 ),
                 const SizedBox(width: 8),
-                ..._statuses.map((s) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        label: Text(statusLabel(s)),
-                        selected: _filter == s,
-                        onSelected: (_) => _setFilter(s),
-                      ),
-                    )),
+                ..._statuses.map(
+                  (s) => Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(trackingLabel(s)),
+                      selected: _filter == s,
+                      onSelected: (_) => _setFilter(s),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -83,8 +87,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         Text('${snap.error}'),
                         const SizedBox(height: 12),
                         FilledButton(
-                            onPressed: _reload,
-                            child: const Text('Réessayer')),
+                          onPressed: _reload,
+                          child: const Text('Réessayer'),
+                        ),
                       ],
                     ),
                   );
@@ -92,56 +97,74 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 final orders = snap.data ?? const [];
                 if (orders.isEmpty) {
                   return const Center(
-                      child: Text('Aucune commande pour ce filtre'));
+                    child: Text('Aucune commande pour ce filtre'),
+                  );
                 }
                 return RefreshIndicator(
                   onRefresh: () async => _reload(),
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
                     itemCount: orders.length,
-                    separatorBuilder: (_, __) =>
-                        const Divider(height: 1, indent: 16, endIndent: 16),
+                    separatorBuilder:
+                        (_, __) =>
+                            const Divider(height: 1, indent: 16, endIndent: 16),
                     itemBuilder: (context, index) {
                       final o = orders[index];
                       return ListTile(
                         onTap: () async {
-                          await Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => OrderDetailScreen(orderId: o.id)),
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => OrderDetailScreen(orderId: o.id),
+                            ),
                           );
                           _reload();
                         },
-                        title: Text(o.code,
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        title: Text(
+                          o.code,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                         subtitle: Text(
                           '${o.user?.fullName ?? 'Client #${o.user?.id ?? '—'}'}\n'
                           '${formatDate(o.createdAt)}',
                           style: const TextStyle(fontSize: 12),
                         ),
                         leading: CircleAvatar(
-                          backgroundColor: AppColors.beigeDark.withValues(alpha: 0.4),
-                          child: const Icon(Icons.receipt_long_outlined,
-                              color: AppColors.textPrimary),
+                          backgroundColor: AppColors.beigeDark.withValues(
+                            alpha: 0.4,
+                          ),
+                          child: const Icon(
+                            Icons.receipt_long_outlined,
+                            color: AppColors.textPrimary,
+                          ),
                         ),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(formatXof(o.totalProductXof),
-                                style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text(
+                              formatXof(o.totalProductXof),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                             const SizedBox(height: 2),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
-                                color: _statusColor(o.status),
+                                color: _statusColor(o.trackingStatus),
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                statusLabel(o.status),
+                                trackingLabel(o.trackingStatus),
+                                textAlign: TextAlign.end,
                                 style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600),
+                                  fontSize: 10,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
@@ -160,21 +183,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   Color _statusColor(String status) {
     switch (status) {
-      case 'commande_recue':
+      case 'confirmee':
         return const Color(0xFF0288D1);
-      case 'achat_chine':
-      case 'expedition':
-      case 'en_transit':
-        return const Color(0xFFF57C00);
-      case 'arrivee_ci':
-      case 'disponible_compagnie':
-        return const Color(0xFF2E7D32);
-      case 'recuperee':
-        return const Color(0xFF00695C);
+      case 'preparee':
+        return AppColors.orangeDark;
+      case 'remise_livreur':
+        return AppColors.orange;
+      case 'en_livraison':
+        return const Color(0xFFEF6C00);
+      case 'arrivee_destination':
+        return AppColors.success;
       case 'retour_entrepot':
         return const Color(0xFF6A1B9A);
       case 'annulee':
-        return const Color(0xFFB71C1C);
+        return AppColors.error;
       default:
         return AppColors.textMuted;
     }

@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../theme.dart';
 import '../models.dart';
 
 class ProductFormScreen extends StatefulWidget {
@@ -31,6 +32,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late bool _isFlash;
   late bool _isPromo;
   late final TextEditingController _promoCtrl;
+  late final TextEditingController _purchasePriceCtrl;
+  late final TextEditingController _receivedQtyCtrl;
+  late bool _stockTracking;
   late int _flashPct;
   DateTime? _flashEnds;
   late bool _isPopular;
@@ -47,7 +51,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _priceCtrl =
         TextEditingController(text: p != null ? p.priceXof.toString() : '');
     _deliveryCtrl =
-        TextEditingController(text: p?.deliveryDelayText ?? '~2 mois');
+        TextEditingController(text: p?.deliveryDelayText ?? '3 jours');
     _imageCtrls = (p?.images ?? const [''])
         .map((u) => TextEditingController(text: u))
         .toList();
@@ -66,6 +70,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _isFlash = p?.isFlashOffer ?? false;
     _isPromo = p?.hasPromo ?? false;
     _promoCtrl = TextEditingController(text: p?.promoPriceXof?.toString() ?? '');
+    _purchasePriceCtrl = TextEditingController(text: p?.purchasePriceXof?.toString() ?? '');
+    _receivedQtyCtrl = TextEditingController(text: '');
+    _stockTracking = p?.stockTracking ?? true;
     _flashPct = p?.flashDiscountPct ?? 20;
     _flashEnds = p?.flashEndsAt;
     _isPopular = p?.isPopular ?? false;
@@ -87,6 +94,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     for (final c in _colorCtrls) {
       c.dispose();
     }
+    _promoCtrl.dispose();
+    _purchasePriceCtrl.dispose();
+    _receivedQtyCtrl.dispose();
     super.dispose();
   }
 
@@ -156,7 +166,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
       priceXof: price,
       promoPriceXof: _isPromo ? int.tryParse(_promoCtrl.text.trim()) : null,
-      deliveryDelayText: _deliveryCtrl.text.trim().isEmpty ? '~2 mois' : _deliveryCtrl.text.trim(),
+      deliveryDelayText: _deliveryCtrl.text.trim().isEmpty ? '3 jours' : _deliveryCtrl.text.trim(),
       isFlashOffer: _isFlash,
       flashDiscountPct: _flashPct,
       flashEndsAt: _isFlash ? _flashEnds : null,
@@ -165,16 +175,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       images: images,
       sizes: sizes,
       colors: colors,
+      purchasePriceXof: int.tryParse(_purchasePriceCtrl.text.replaceAll(' ', '').replaceAll(',', '.')),
+      stockTracking: _stockTracking,
     );
 
     setState(() => _loading = true);
     try {
       final api = context.read<ApiClient>();
+      final body = product.toJson();
+      final received = int.tryParse(_receivedQtyCtrl.text.trim()) ?? 0;
       if (widget.product == null) {
-        await api.post('/admin/products', body: product.toJson());
+        if (received > 0) body['initial_stock'] = received;
+        await api.post('/admin/products', body: body);
       } else {
-        await api.put('/admin/products/${widget.product!.id}',
-            body: product.toJson());
+        await api.put('/admin/products/${widget.product!.id}', body: body);
       }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -264,6 +278,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
+            controller: _purchasePriceCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+                labelText: 'Prix d’achat (FCFA)', hintText: 'Coût fournisseur'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
             controller: _descCtrl,
             maxLines: 3,
             decoration: const InputDecoration(
@@ -275,9 +297,29 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           TextField(
             controller: _deliveryCtrl,
             decoration: const InputDecoration(
-                labelText: 'Délai de livraison', hintText: '~2 mois'),
+                labelText: 'Délai de livraison', hintText: '3 jours'),
           ),
+          const SizedBox(height: 12),
+          if (widget.product == null) ...[
+            TextField(
+              controller: _receivedQtyCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                  labelText: 'Quantité réceptionnée', hintText: 'Stock réellement reçu'),
+            ),
+            const SizedBox(height: 4),
+            const Text('Le robot enregistre automatiquement l’entrée de stock et actualise les quantités.',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          ],
           const SizedBox(height: 16),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Suivi de stock (robot)'),
+            subtitle: const Text('Déduction auto, anti-rupture, prévisions'),
+            value: _stockTracking,
+            onChanged: (v) => setState(() => _stockTracking = v),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Produit populaire'),

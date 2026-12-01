@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -13,71 +15,190 @@ class OrdersScreen extends StatefulWidget {
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
-class _OrdersScreenState extends State<OrdersScreen> {
-  late Future<List<Order>> _future;
+class _OrdersScreenState extends State<OrdersScreen>
+    with WidgetsBindingObserver {
+  List<Order>? _orders;
+  String? _error;
+  bool _loading = true;
+  bool _fetching = false;
+  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+    // Actualisation douce : le client voit le nouveau statut sans réinstaller
+    // ni repasser commande.
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _load(silent: true);
+    });
   }
 
-  Future<List<Order>> _load() async {
-    final api = context.read<ApiClient>();
-    final json = await api.get('/orders');
-    return (json as List).map((o) => Order.fromJson(o)).toList();
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
-  void _refresh() => setState(() => _future = _load());
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load(silent: true);
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (_fetching) return;
+    _fetching = true;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final api = context.read<ApiClient>();
+      final json = await api.get('/orders');
+      final orders = (json as List).map((o) => Order.fromJson(o)).toList();
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _loading = false;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (_orders == null) _error = '$e';
+      });
+    } finally {
+      _fetching = false;
+    }
+  }
+
+  void _open(Order order) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.id)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Mes commandes')),
-      body: FutureBuilder<List<Order>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) {
-            return Center(
-                child: Text('${snap.error}',
-                    style: const TextStyle(color: AppColors.error)));
-          }
-          final orders = snap.data ?? [];
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_loading && _orders == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _orders == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$_error',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.error),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => _load(),
+                child: const Text('Réessayer'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final orders = _orders ?? const <Order>[];
+    return RefreshIndicator(
+      onRefresh: () => _load(silent: true),
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: orders.isEmpty ? 2 : orders.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          if (index == 0) return const _TrackingIntroCard();
           if (orders.isEmpty) {
-            return const Center(child: Text('Aucune commande pour le moment'));
+            return const Padding(
+              padding: EdgeInsets.only(top: 28),
+              child: Center(child: Text('Aucune commande pour le moment')),
+            );
           }
-          return RefreshIndicator(
-            onRefresh: () async => _refresh(),
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: orders.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) => _OrderTile(order: orders[index]),
-            ),
-          );
+          final order = orders[index - 1];
+          return _OrderTile(order: order, onTrack: () => _open(order));
         },
       ),
     );
   }
 }
 
-class _OrderTile extends StatelessWidget {
-  const _OrderTile({required this.order});
-
-  final Order order;
+class _TrackingIntroCard extends StatelessWidget {
+  const _TrackingIntroCard();
 
   @override
   Widget build(BuildContext context) {
-    final stepIndex = orderSteps.indexOf(order.status);
-    final step = stepIndex >= 0 ? 'Étape ${stepIndex + 1}/${orderSteps.length}' : null;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.orange,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.local_shipping_outlined, color: Colors.white, size: 28),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Suivre ma commande',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  'Sélectionnez une commande pour voir sa progression.',
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OrderTile extends StatelessWidget {
+  const _OrderTile({required this.order, required this.onTrack});
+
+  final Order order;
+  final VoidCallback onTrack;
+
+  @override
+  Widget build(BuildContext context) {
+    final stepIndex = trackingSteps.indexOf(order.trackingStatus);
+    final step =
+        stepIndex >= 0
+            ? 'Étape ${stepIndex + 1}/${trackingSteps.length}'
+            : null;
 
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => OrderDetailScreen(orderId: order.id))),
+      onTap: onTrack,
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -91,18 +212,22 @@ class _OrderTile extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(order.code,
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  order.code,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
                 _StatusBadge(order: order),
               ],
             ),
             const SizedBox(height: 8),
             Text(
               order.items
-                  .map((i) =>
-                      '${i.quantity}× ${i.productName}'
-                      '${i.sizeLabel != null ? ' (${i.sizeLabel})' : ''}'
-                      '${i.colorLabel != null ? ' — ${i.colorLabel}' : ''}')
+                  .map(
+                    (i) =>
+                        '${i.quantity}× ${i.productName}'
+                        '${i.sizeLabel != null ? ' (${i.sizeLabel})' : ''}'
+                        '${i.colorLabel != null ? ' — ${i.colorLabel}' : ''}',
+                  )
                   .join(', '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -113,13 +238,28 @@ class _OrderTile extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 if (step != null)
-                  Text(step,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.orangeDark)),
+                  Text(
+                    step,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.orangeDark,
+                    ),
+                  ),
                 const Spacer(),
-                Text(formatXof(order.totalProductXof),
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(
+                  formatXof(order.totalProductXof),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
               ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onTrack,
+                icon: const Icon(Icons.route_outlined, size: 18),
+                label: const Text('Suivre ma commande'),
+              ),
             ),
           ],
         ),
@@ -135,20 +275,20 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Une commande reçue et payée s'affiche "Payée" tant qu'elle n'est pas
-    // encore partie (commande_recue → achat_chine).
-    final showPaid = order.isPaid && order.status == 'commande_recue';
-    final label =
-        showPaid ? 'Payée' : (orderStepLabels[order.status] ?? order.status);
+    final exception = order.hasTrackingException;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: showPaid ? AppColors.success : AppColors.orange,
+        color: exception ? AppColors.textMuted : AppColors.orange,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
-        label,
-        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+        trackingLabel(order.trackingStatus),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }

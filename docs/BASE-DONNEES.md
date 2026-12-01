@@ -40,7 +40,7 @@ Modèle de données prévu pour l'API FastAPI + SQLAlchemy.
 | flash_discount_pct | int nullable | % de réduction |
 | flash_ends_at | datetime nullable | fin du compte à rebours |
 | is_popular | bool | section "produits populaires" |
-| delivery_delay_text | varchar | ex : "~2 mois" (D3, éditable) |
+| delivery_delay_text | varchar | ex : "3 jours" (D3, éditable) |
 | is_active | bool | |
 | created_at | datetime | |
 
