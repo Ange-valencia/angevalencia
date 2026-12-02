@@ -82,7 +82,6 @@ class AppUpdater {
         content: const Text(
           kUpdateDialogBody,
           maxLines: 2,
-          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           FilledButton(
