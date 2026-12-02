@@ -544,10 +544,13 @@ def update_order_status(order_id: int, data: OrderStatusUpdateIn,
     return OrderOut.model_validate(order)
 
 
-def _confirm_payment(db: Session, payment: Payment, operator_transaction_id: str) -> None:
+def _confirm_payment(db: Session, payment: Payment, operator_transaction_id: str,
+                     amount_received_xof: int | None = None) -> None:
     from datetime import datetime
     if not payment.operator_transaction_id:
         payment.operator_transaction_id = operator_transaction_id
+    if amount_received_xof is not None:
+        payment.amount_received_xof = amount_received_xof
     payment.status = "success"
     payment.confirmed_at = datetime.now(timezone.utc)
 
@@ -636,6 +639,25 @@ def confirm_payment(payment_id: int, db: Session = Depends(get_db),
         db.add(OrderStatusHistory(order_id=order.id, status=order.status,
                                   note="Frais de transport payés"))
 
+    db.commit()
+    db.refresh(order)
+    return OrderOut.model_validate(order)
+
+
+@router.post("/payments/{payment_id}/reject", response_model=OrderOut)
+def reject_payment(payment_id: int, db: Session = Depends(get_db),
+                   _: User = Depends(require_admin)):
+    """Refuse un paiement (statut failed)."""
+    payment = db.get(Payment, payment_id)
+    if payment is None:
+        raise HTTPException(404, "Paiement introuvable")
+    if payment.status == "success":
+        raise HTTPException(400, "Paiement déjà confirmé")
+
+    payment.status = "failed"
+    order = db.get(Order, payment.order_id)
+    db.add(OrderStatusHistory(order_id=order.id, status=order.status,
+                              note="Paiement refusé"))
     db.commit()
     db.refresh(order)
     return OrderOut.model_validate(order)

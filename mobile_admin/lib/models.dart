@@ -5,6 +5,8 @@ class Payment {
   final int amountXof;
   final String status;
   final String? operatorTransactionId;
+  final String? payerNumber;
+  final int? amountReceivedXof;
 
   Payment({
     required this.id,
@@ -13,6 +15,8 @@ class Payment {
     required this.amountXof,
     required this.status,
     this.operatorTransactionId,
+    this.payerNumber,
+    this.amountReceivedXof,
   });
 
   factory Payment.fromJson(Map<String, dynamic> json) => Payment(
@@ -22,6 +26,8 @@ class Payment {
         amountXof: json['amount_xof'],
         status: json['status'],
         operatorTransactionId: json['operator_transaction_id'],
+        payerNumber: json['payer_number'],
+        amountReceivedXof: json['amount_received_xof'],
       );
 }
 
@@ -286,6 +292,7 @@ class OrderTrackingEvent {
 class OrderInfo {
   final int id;
   final String code;
+  final String? uniqueCode;
   final String status;
   final String trackingStatus;
   final int totalProductXof;
@@ -304,6 +311,7 @@ class OrderInfo {
   OrderInfo({
     required this.id,
     required this.code,
+    this.uniqueCode,
     required this.status,
     this.trackingStatus = 'confirmee',
     required this.totalProductXof,
@@ -327,6 +335,7 @@ class OrderInfo {
   factory OrderInfo.fromJson(Map<String, dynamic> json) => OrderInfo(
         id: json['id'],
         code: json['code'],
+        uniqueCode: json['unique_code'],
         status: json['status'],
         trackingStatus: json['tracking_status'] ??
             legacyTrackingStatus(json['status'] as String? ?? ''),

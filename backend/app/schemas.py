@@ -254,6 +254,8 @@ class OrderCreateIn(BaseModel):
     company_id: int | None = None
     payment_method: str = Field(pattern="^(orange_money|wave)$")
     operator_transaction_id: str | None = Field(default=None, max_length=100)
+    payer_number: str | None = Field(default=None, max_length=50)
+    amount_received_xof: int | None = None
 
 
 class OrderItemOut(BaseModel):
@@ -284,6 +286,8 @@ class PaymentOut(BaseModel):
     amount_xof: int
     status: str
     operator_transaction_id: str | None = None
+    payer_number: str | None = None
+    amount_received_xof: int | None = None
     confirmed_at: datetime | None = None
 
     model_config = {"from_attributes": True}
@@ -307,6 +311,7 @@ class PaymentConfigUpdateIn(BaseModel):
 class OrderOut(BaseModel):
     id: int
     code: str
+    unique_code: str | None = None
     status: str
     tracking_status: str = "confirmee"
     total_product_xof: int

@@ -77,3 +77,13 @@ class ApiClient {
     }
   }
 }
+
+/// Message affiché si un client essaie d'utiliser un code déjà utilisé.
+const String kUniqueCodeUsedMessage = 'Ce code a déjà été utilisé';
+
+/// Vérifie qu'un code unique CMD-XXXX n'est pas déjà utilisé.
+/// Lève [ApiException] avec [kUniqueCodeUsedMessage] si le code existe déjà.
+Future<bool> checkUniqueCode(ApiClient api, String code) async {
+  await api.post('/orders/check-unique-code', body: {'code': code.trim()});
+  return true;
+}

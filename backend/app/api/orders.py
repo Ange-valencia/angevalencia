@@ -1,5 +1,6 @@
 """Commandes : création (paiement 1), historique, suivi, paiement transport (paiement 2)."""
 from datetime import datetime, timezone
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
@@ -27,6 +28,18 @@ def _next_order_code(db: Session) -> str:
     """Numéro de commande unique (AV-AAAA-SEQ), séquence basée sur l'id max."""
     last_id = db.query(func.max(Order.id)).scalar() or 0
     return f"AV-{datetime.now().year}-{last_id + 1:04d}"
+
+
+def _next_unique_order_code(db: Session) -> str:
+    """Code unique de commande CMD-XXXX, auto-généré, JAMAIS réutilisé.
+
+    Si le code existe déjà, on génère un autre code différent.
+    """
+    while True:
+        candidate = f"CMD-{secrets.randbelow(10000):04d}"
+        exists = db.query(Order).filter(Order.unique_code == candidate).first()
+        if exists is None:
+            return candidate
 
 
 def _companies_for_city(db: Session, city_id: int) -> list[TransportCompany]:
@@ -121,6 +134,7 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
 
     order = Order(
         code=_next_order_code(db),
+        unique_code=_next_unique_order_code(db),
         user_id=user.id,
         status="commande_recue",
         total_product_xof=total,
@@ -168,19 +182,28 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
         # saisi par le client (pas de validation manuelle côté admin).
         payment = Payment(order_id=order.id, type="product", method=data.payment_method,
                           amount_xof=total, status="pending",
-                          operator_transaction_id=data.operator_transaction_id)
+                          operator_transaction_id=data.operator_transaction_id,
+                          payer_number=(data.payer_number or user.phone),
+                          amount_received_xof=(data.amount_received_xof if data.amount_received_xof is not None else total))
         db.add(payment)
 
-        if data.operator_transaction_id:
-            _confirm_product_payment(db, order, payment)
-            method_label = _PAYMENT_METHOD_LABELS.get(data.payment_method, data.payment_method)
-            _create_notification(
-                db, user.id, order.id, "Paiement confirmé",
-                f"Le paiement de {total:,} FCFA via {method_label} a été confirmé. "
-                f"Votre commande {order.code} est prise en charge.",
-                ntype="payment",
-            )
+        # Paiement produit laissé 'pending' : l'administrateur valide (Confirmer/Refuser)
+        # après vérification du montant reçu et du code de transaction. Plus de confirmation auto.
+        method_label = _PAYMENT_METHOD_LABELS.get(data.payment_method, data.payment_method)
+        _create_notification(
+            db, user.id, order.id, "Paiement en cours de vérification",
+            f"Votre paiement de {total:,} FCFA via {method_label} est en cours de vérification. "
+            f"Code de commande {order.unique_code}.",
+            ntype="payment",
+        )
 
+        _create_notification(
+            db, user.id, order.id,
+            "Votre code commande",
+            f"Votre code unique : {order.unique_code}. "
+            f"Il est unique et ne peut pas être réutilisé.",
+            ntype="unique_code",
+        )
         _create_notification(
             db, user.id, order.id,
             "Commande confirmée",
@@ -263,3 +286,18 @@ def pay_shipping(order_id: int, data: ShippingPaymentIn,
         f"Paiement de {order.shipping_fee_xof:,} FCFA via {data.payment_method} en attente.")
     db.commit()
     return PayShippingOut(payment_status="pending", shipping_fee_status="pending")
+
+@router.post("/check-unique-code")
+def check_unique_code(data: dict, user: User = Depends(require_client), db: Session = Depends(get_db)):
+    """Vérifie qu'un code unique CMD-XXXX n'est pas déjà utilisé.
+
+    Un code ne peut JAMAIS être réutilisé. Si le code existe déjà,
+    renvoie 400 « Ce code a déjà été utilisé ».
+    """
+    code = (data.get("code") or "").strip()
+    if not code:
+        raise HTTPException(400, "Code requis")
+    exists = db.query(Order).filter(Order.unique_code == code).first()
+    if exists is not None:
+        raise HTTPException(400, "Ce code a déjà été utilisé")
+    return {"code": code, "used": False}

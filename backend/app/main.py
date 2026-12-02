@@ -13,6 +13,38 @@ from . import models  # noqa: F401  (enregistre les tables)
 from .robot.robot import stock_robot as stock_robot_service
 
 Base.metadata.create_all(bind=engine)
+
+def _ensure_schema():
+    """Migration légère additive (sans toucher au reste)."""
+    import secrets
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        if "orders" in tables:
+            cols = {c["name"] for c in insp.get_columns("orders")}
+            if "unique_code" not in cols:
+                conn.execute(text("ALTER TABLE orders ADD COLUMN unique_code VARCHAR(20)"))
+            # backfill : un code unique CMD-XXXX par commande existante, jamais réutilisé
+            rows = conn.execute(text("SELECT id FROM orders WHERE unique_code IS NULL OR unique_code = ''")).fetchall()
+            taken = {r[0] for r in conn.execute(text("SELECT unique_code FROM orders WHERE unique_code IS NOT NULL AND unique_code <> ''")).fetchall()}
+            for (oid,) in rows:
+                while True:
+                    cand = f"CMD-{secrets.randbelow(10000):04d}"
+                    if cand not in taken:
+                        break
+                taken.add(cand)
+                conn.execute(text("UPDATE orders SET unique_code = :c WHERE id = :i"), {"c": cand, "i": oid})
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_orders_unique_code ON orders(unique_code)"))
+        if "payments" in tables:
+            pcols = {c["name"] for c in insp.get_columns("payments")}
+            if "payer_number" not in pcols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN payer_number VARCHAR(50)"))
+            if "amount_received_xof" not in pcols:
+                conn.execute(text("ALTER TABLE payments ADD COLUMN amount_received_xof INTEGER"))
+                conn.execute(text("UPDATE payments SET amount_received_xof = amount_xof WHERE amount_received_xof IS NULL"))
+
+_ensure_schema()
 bootstrap()
 
 

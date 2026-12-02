@@ -214,6 +214,8 @@ class Order(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(30), unique=True, index=True)  # AV-2026-0001
+    # Code unique de commande, auto-généré, JAMAIS réutilisé : CMD-XXXX (ex : CMD-8421)
+    unique_code: Mapped[str | None] = mapped_column(String(20), unique=True, index=True, nullable=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
 
     status: Mapped[str] = mapped_column(String(30), default="commande_recue", index=True)
@@ -363,6 +365,10 @@ class Payment(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     # pending|success|failed|refunded
     operator_transaction_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Numéro qui a payé (payeur) — affiché à l'admin.
+    payer_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Montant réellement reçu (FCFA) — si différent du total, alerte rouge.
+    amount_received_xof: Mapped[int | None] = mapped_column(Integer, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     order: Mapped[Order] = relationship(back_populates="payments")

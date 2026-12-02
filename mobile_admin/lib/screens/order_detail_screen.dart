@@ -96,6 +96,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  Future<void> _rejectPayment(Payment p) async {
+    try {
+      await context.read<ApiClient>().post('/admin/payments/${p.id}/reject');
+      _reload();
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
   Future<bool> _saveShipment(
     OrderInfo order,
     int companyId,
@@ -225,6 +234,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              _PaidOrderSummaryCard(
+                order: o,
+                onConfirm: _confirmPayment,
+                onReject: _rejectPayment,
+              ),
               Text(
                 o.code,
                 style: Theme.of(
@@ -1183,6 +1197,162 @@ class _StatusEditorState extends State<StatusEditor> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Commande payée : TOUT sur un seul écran, compact.
+/// COMMANDE + PAIEMENT + ACTION, sans détail technique.
+class _PaidOrderSummaryCard extends StatelessWidget {
+  const _PaidOrderSummaryCard({
+    required this.order,
+    required this.onConfirm,
+    required this.onReject,
+  });
+
+  final OrderInfo order;
+  final void Function(Payment) onConfirm;
+  final void Function(Payment) onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+
+    // Paiement produit concerné (commande payée).
+    Payment? payment;
+    for (final p in o.payments) {
+      if (p.type == 'product') { payment = p; break; }
+    }
+    payment ??= o.payments.isNotEmpty ? o.payments.first : null;
+
+    final total = o.totalProductXof;
+    final received = payment == null
+        ? total
+        : (payment!.amountReceivedXof ?? payment!.amountXof);
+    final mismatch = received != total;
+
+    final clientName = o.user?.fullName ?? '—';
+    final clientNumber = o.user?.phone ?? o.user?.whatsappNumber ?? '—';
+    final payerNumber = payment?.payerNumber ?? o.user?.phone ?? '—';
+    final txCode = (payment?.operatorTransactionId ?? '').trim();
+    final uniqueCode = (o.uniqueCode ?? o.code).trim();
+
+    final styleSmall = const TextStyle(fontSize: 12);
+    final styleBold = const TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
+
+    Widget row(String k, String v, {Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1.5),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(k, style: styleSmall)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(v, style: styleBold.copyWith(color: color), textAlign: TextAlign.right),
+              ),
+            ],
+          ),
+        );
+
+    Widget title(String t) => Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 2),
+          child: Text(t, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 0.5)),
+        );
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      elevation: 0,
+      color: AppColors.beigeLight,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: AppColors.orange.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ---------------- COMMANDE ----------------
+            title('COMMANDE'),
+            row('Nom du client', clientName),
+            row('Numéro d\'inscription', clientNumber),
+            const SizedBox(height: 4),
+            ...o.items.map(
+              (it) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1.5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${it.quantity} × ${it.productName}${it.sizeLabel != null ? ' (${it.sizeLabel})' : ''}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    Text('${formatXof(it.unitPriceXof)} / u', style: styleSmall),
+                    const SizedBox(width: 8),
+                    Text(formatXof(it.lineTotalXof), style: styleBold),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 10),
+            row('Total de la commande', formatXof(total), color: AppColors.orangeDark),
+
+            // ---------------- PAIEMENT ----------------
+            title('PAIEMENT'),
+            row('Numéro qui a payé', payerNumber),
+            row('Montant reçu', formatXof(received), color: mismatch ? Colors.red : null),
+            row('Code transaction Wave / Orange', txCode.isEmpty ? '—' : txCode),
+            row('Code unique', uniqueCode, color: AppColors.orangeDark),
+
+            if (mismatch)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.red),
+                  ),
+                  child: const Text(
+                    'Attention, montant différent !',
+                    style: TextStyle(color: Colors.red, fontWeight: FontWeight.w900, fontSize: 13),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+
+            // ---------------- ACTION ----------------
+            title('ACTION'),
+            if (payment != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => onConfirm(payment!),
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('Confirmer'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => onReject(payment!),
+                      icon: const Icon(Icons.close, size: 18),
+                      style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                      label: const Text('Refuser'),
+                    ),
+                  ),
+                ],
+              )
+            else
+              const Text('Aucun paiement enregistré', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
     );
   }
 }

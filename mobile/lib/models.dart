@@ -315,6 +315,7 @@ class PaymentConfig {
 class Order {
   final int id;
   final String code;
+  final String? uniqueCode;
   final String status;
   final String trackingStatus;
   final int totalProductXof;
@@ -334,6 +335,7 @@ class Order {
   Order({
     required this.id,
     required this.code,
+    this.uniqueCode,
     required this.status,
     this.trackingStatus = 'confirmee',
     required this.totalProductXof,
@@ -366,6 +368,7 @@ class Order {
   factory Order.fromJson(Map<String, dynamic> json) => Order(
         id: json['id'],
         code: json['code'],
+        uniqueCode: json['unique_code'],
         status: json['status'],
         trackingStatus: json['tracking_status'] ??
             legacyTrackingStatus(json['status'] as String? ?? ''),
