@@ -22,6 +22,13 @@ const String kLegacyOtaHost = 'angevalencia.duckdns.org';
 /// Nom de fichier local du téléchargement (écrasé à chaque mise à jour).
 const String kUpdateApkFileName = 'AngeValencia-update.apk';
 
+/// Texte de la popup « Mise à jour disponible » (APK Client).
+/// TRÈS COURT, max 2 lignes, sans détail technique, sans mention admin/serveur.
+const String kUpdateDialogTitle = 'Mise à jour disponible';
+const String kUpdateDialogBody =
+    "Une nouvelle version est disponible. Appuie sur le bouton pour la télécharger et l'installer.";
+const String kUpdateDialogButton = 'Télécharger et installer';
+
 class AppUpdater {
   AppUpdater(this.context, this.api);
   final BuildContext context;
@@ -42,11 +49,10 @@ class AppUpdater {
           : int.tryParse(data['version_code']?.toString() ?? '1') ?? 1;
       final mandatory = data['mandatory'] == true;
       final downloadUrl = data['download_url']?.toString() ?? '';
-      final changelog = data['changelog']?.toString() ?? '';
 
       if (latestBuild > currentBuild || _isNewer(latestVersion, currentVersion)) {
         if (!context.mounted) return;
-        _showUpdateDialog(mandatory: mandatory, downloadUrl: downloadUrl, changelog: changelog);
+        _showUpdateDialog(mandatory: mandatory, downloadUrl: downloadUrl);
       }
     } catch (_) {
       // Ne pas bloquer l'app en cas d'erreur
@@ -67,27 +73,18 @@ class AppUpdater {
     return false;
   }
 
-  void _showUpdateDialog({required bool mandatory, required String downloadUrl, required String changelog}) {
+  void _showUpdateDialog({required bool mandatory, required String downloadUrl}) {
     showDialog(
       context: context,
       barrierDismissible: !mandatory,
       builder: (context) => AlertDialog(
-        title: const Text('Mise à jour disponible'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (changelog.isNotEmpty) Text(changelog),
-            const SizedBox(height: 8),
-            const Text('Voulez-vous télécharger et installer la nouvelle version ?'),
-          ],
+        title: const Text(kUpdateDialogTitle),
+        content: const Text(
+          kUpdateDialogBody,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (!mandatory)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Plus tard'),
-            ),
           FilledButton(
             onPressed: () async {
               Navigator.of(context).pop();
@@ -99,7 +96,7 @@ class AppUpdater {
                 _showError('Mise à jour impossible : $e');
               }
             },
-            child: const Text('Télécharger et installer'),
+            child: const Text(kUpdateDialogButton),
           ),
         ],
       ),

@@ -65,7 +65,7 @@ class ApiClient {
     if (res.statusCode >= 200 && res.statusCode < 300) return body;
     final message = body is Map && body['detail'] != null
         ? body['detail'].toString()
-        : 'Erreur serveur (${res.statusCode})';
+        : 'Une erreur est survenue. Réessayez.';
     throw ApiException(message, statusCode: res.statusCode);
   }
 

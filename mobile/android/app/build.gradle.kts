@@ -23,6 +23,8 @@ android {
 
     defaultConfig {
         multiDexEnabled = true
+        // Avec splits ABI, on retire les filtres NDK globaux (sinon conflit).
+        ndk { abiFilters.clear() }
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.angevalencia.angevalencia"
         // You can update the following values to match your application needs.
@@ -42,6 +44,14 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+
+            // APK plus légers : R8 + suppression des ressources inutilisées.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 }

@@ -122,7 +122,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   String _friendlyError(Object e) {
     if (e is TimeoutException) {
-      return 'La connexion au serveur a expiré. '
+      return 'La connexion a expiré. '
           'Vérifiez votre réseau puis réessayez.';
     }
     final s = '$e';

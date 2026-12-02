@@ -353,7 +353,7 @@ class _ShippingPaymentCardState extends State<_ShippingPaymentCard> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Paiement envoyé — un administrateur va vérifier sous peu.',
+            'Paiement envoyé — vérification en cours.',
           ),
         ),
       );
