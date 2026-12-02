@@ -11,36 +11,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api_client.dart';
 
-/// Serveur de téléchargement des mises à jour OTA.
-///
-/// IMPORTANT : toujours `https://2-29-14-242.sslip.io`, JAMAIS `duckdns.org`.
-/// Voir [AppUpdater._normalizeDownloadUrl] qui réécrit défensivement les liens.
 const String kOtaBaseUrl = 'https://2-29-14-242.sslip.io';
-
-/// Ancien hébergeur : on le remplace automatiquement par [kOtaBaseUrl].
 const String kLegacyOtaHost = 'angevalencia.duckdns.org';
-
-/// Nom de fichier local du téléchargement (écrasé à chaque mise à jour).
 const String kUpdateApkFileName = 'AngeValencia-Admin-update.apk';
-
-/// Clés de persistance d'une mise à jour téléchargée en attente d'installation.
 const String kPendingUpdatePathKey = 'pending_update_apk_path';
 const String kPendingUpdateVersionKey = 'pending_update_version';
 
-/// Texte de la popup « Mise à jour prête » (APK Admin).
-/// TRÈS COURT, max 2 lignes, sans détail technique, sans mention du client.
-const String kUpdateReadyTitle = 'Mise à jour prête';
-const String kUpdateReadyBody = 'Appuyez pour installer';
-const String kUpdateReadyButton = 'Installer';
+/// Petit message en haut (aucun bouton, rien à valider).
+const String kUpdateInProgressMessage = 'Mise à jour en cours...';
+const String kAppUpToDateMessage = 'App à jour';
 
-/// Mise à jour AUTOMATIQUE.
-///
-/// À l'ouverture, l'app vérifie toute seule s'il y a une nouvelle version,
-/// en arrière-plan, sans bloquer. Si oui, elle télécharge toute seule avec une
-/// petite barre de progression, puis affiche UNE SEULE petite popup
-/// « Mise à jour prête, appuyez pour installer ». Un seul bouton installe,
-/// sans désinstaller. Si l'utilisateur refuse, rien n'est bloqué et on
-/// rappelle à la prochaine ouverture.
+/// Mise à jour AUTOMATIQUE, sans rien demander.
+/// Nouvelle version → téléchargement silencieux en arrière-plan + installation auto.
+/// Aucun bouton, aucune popup. Simple bandeau en haut.
 class AppUpdater {
   AppUpdater(this.context, this.api);
   final BuildContext context;
@@ -59,20 +42,18 @@ class AppUpdater {
       final latestBuild = data['version_code'] is int
           ? data['version_code']
           : int.tryParse(data['version_code']?.toString() ?? '1') ?? 1;
-      final downloadUrl = data['admin_download_url']?.toString().isNotEmpty == true
-          ? data['admin_download_url'].toString()
-          : (data['download_url']?.toString() ?? '');
+      final downloadUrl = (data['admin_download_url']?.toString().isNotEmpty == true ? data['admin_download_url'].toString() : (data['download_url']?.toString() ?? ''));
 
       final hasNewVersion = latestBuild > currentBuild || _isNewer(latestVersion, currentVersion);
-
       if (!hasNewVersion) {
         await _clearPending();
+        _topMessage(kAppUpToDateMessage); // App à jour
         return;
       }
 
-      await _startAutoUpdate(downloadUrl, latestVersion);
+      await _startAutoUpdate(downloadUrl);
     } catch (_) {
-      // Ne pas bloquer l'app en cas d'erreur.
+      // Ne pas bloquer l'app.
     }
   }
 
@@ -90,89 +71,53 @@ class AppUpdater {
     return false;
   }
 
-  /// Lance la mise à jour automatique (non bloquante).
-  Future<void> _startAutoUpdate(String url, String version) async {
+  /// Télécharge + installe toute seule, sans rien demander.
+  Future<void> _startAutoUpdate(String url) async {
     if (url.isEmpty) return;
     final downloadUrl = _normalizeDownloadUrl(url);
 
     if (!Platform.isAndroid) {
       try {
         final uri = Uri.parse(downloadUrl);
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
+        if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
       } catch (_) {}
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    final pendingPath = prefs.getString(kPendingUpdatePathKey);
-    final pendingVersion = prefs.getString(kPendingUpdateVersionKey) ?? '';
-    if (pendingPath != null &&
-        File(pendingPath).existsSync() &&
-        _looksLikeApk(File(pendingPath)) &&
-        (pendingVersion.isEmpty || pendingVersion == version)) {
-      _showReadyPopup(pendingPath);
+    _topMessage(kUpdateInProgressMessage); // Mise à jour en cours...
+
+    final filePath = await _downloadApk(downloadUrl);
+    if (filePath == null) {
+      _topMessage(kAppUpToDateMessage);
       return;
     }
 
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final progress = ValueNotifier<double?>(0);
+    await _markPending(filePath);
+    await _installUpdate(filePath); // installation automatique, sans bouton
 
-    if (context.mounted) {
-      messenger?.showSnackBar(
-        SnackBar(
-          duration: const Duration(days: 1),
-          content: _AutoUpdateProgress(progress: progress),
-        ),
-      );
-    }
-
-    final filePath = await _downloadApk(downloadUrl, progress);
-
-    if (messenger != null && context.mounted) {
-      messenger.hideCurrentSnackBar();
-    }
-    progress.dispose();
-
-    if (filePath == null) return;
-
-    await _markPending(filePath, version);
-    if (!context.mounted) return;
-    _showReadyPopup(filePath);
+    _topMessage(kAppUpToDateMessage); // App à jour
   }
 
-  Future<String?> _downloadApk(String downloadUrl, ValueNotifier<double?> progress) async {
+  Future<String?> _downloadApk(String downloadUrl) async {
     try {
-      final Directory baseDir =
-          await getExternalStorageDirectory() ?? await getTemporaryDirectory();
+      final Directory baseDir = await getExternalStorageDirectory() ?? await getTemporaryDirectory();
       final Directory updatesDir = Directory('${baseDir.path}/updates');
       if (!updatesDir.existsSync()) updatesDir.createSync(recursive: true);
       final filePath = '${updatesDir.path}/$kUpdateApkFileName';
       final file = File(filePath);
       if (file.existsSync()) file.deleteSync();
 
-      final dio = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 30),
-          receiveTimeout: const Duration(minutes: 10),
-          sendTimeout: const Duration(seconds: 30),
-          headers: {'Accept': 'application/vnd.android.package-archive'},
-        ),
-      );
+      final dio = Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 10),
+        sendTimeout: const Duration(seconds: 30),
+        headers: {'Accept': 'application/vnd.android.package-archive'},
+      ));
 
-      await dio.download(
-        downloadUrl,
-        filePath,
-        deleteOnError: true,
-        onReceiveProgress: (received, total) {
-          progress.value = (total > 0) ? (received / total).clamp(0.0, 1.0) : null;
-        },
-      );
+      await dio.download(downloadUrl, filePath, deleteOnError: true);
 
       if (!file.existsSync() || file.lengthSync() <= 0) return null;
       if (!_looksLikeApk(file)) return null;
-      progress.value = 1.0;
       return filePath;
     } catch (e, st) {
       debugPrint('[AppUpdater] téléchargement automatique échec : $e\n$st');
@@ -180,51 +125,18 @@ class AppUpdater {
     }
   }
 
-  /// UNE SEULE petite popup, non bloquante, 1 bouton, texte très court.
-  void _showReadyPopup(String filePath) {
-    if (!context.mounted) return;
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(kUpdateReadyTitle),
-        content: const Text(kUpdateReadyBody, maxLines: 2),
-        actions: [
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(dialogContext).pop();
-              await _installUpdate(filePath);
-            },
-            child: const Text(kUpdateReadyButton),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Installe l'APK déjà téléchargé SANS désinstaller l'ancienne version.
+  /// Installe l'APK tout seul, sans bouton, sans désinstaller.
   Future<void> _installUpdate(String filePath) async {
     try {
       final bool canInstall = await _ensureInstallPermission();
-      if (!canInstall) {
-        _showError(
-          'Autorisation d\'installer requise. Activez « Autoriser depuis cette source » puis appuyez sur Installer.',
-        );
-        return;
-      }
-
-      final OpenResult result = await OpenFilex.open(
-        filePath,
-        type: 'application/vnd.android.package-archive',
-      );
+      if (!canInstall) return;
+      final OpenResult result = await OpenFilex.open(filePath, type: 'application/vnd.android.package-archive');
       if (result.type != ResultType.done) {
-        final opened = await _openApkWithNativeInstaller(filePath);
-        if (!opened) _showError('Impossible d\'ouvrir l\'installateur.');
+        await _openApkWithNativeInstaller(filePath);
       }
     } catch (e, st) {
       debugPrint('[AppUpdater] ouverture installateur échec : $e\n$st');
-      final opened = await _openApkWithNativeInstaller(filePath);
-      if (!opened) _showError('Impossible d\'ouvrir l\'installateur.');
+      await _openApkWithNativeInstaller(filePath);
     }
   }
 
@@ -234,23 +146,15 @@ class AppUpdater {
       if (await Permission.requestInstallPackages.isGranted) return true;
       final status = await Permission.requestInstallPackages.request();
       if (status.isGranted) return true;
-      if (await Permission.requestInstallPackages.isGranted) return true;
-      return false;
-    } catch (e, st) {
-      debugPrint('[AppUpdater] permission installation échec : $e\n$st');
-      try {
-        await openAppSettings();
-      } catch (_) {}
+      return await Permission.requestInstallPackages.isGranted;
+    } catch (_) {
       return await Permission.requestInstallPackages.isGranted;
     }
   }
 
   Future<bool> _openApkWithNativeInstaller(String filePath) async {
     try {
-      final OpenResult result = await OpenFilex.open(
-        filePath,
-        type: 'application/vnd.android.package-archive',
-      );
+      final OpenResult result = await OpenFilex.open(filePath, type: 'application/vnd.android.package-archive');
       return result.type == ResultType.done;
     } catch (_) {
       return false;
@@ -268,11 +172,10 @@ class AppUpdater {
     }
   }
 
-  Future<void> _markPending(String filePath, String version) async {
+  Future<void> _markPending(String filePath) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(kPendingUpdatePathKey, filePath);
-      await prefs.setString(kPendingUpdateVersionKey, version);
     } catch (_) {}
   }
 
@@ -295,42 +198,21 @@ class AppUpdater {
         u = uri.replace(scheme: 'https', host: '2-29-14-242.sslip.io').toString();
       }
     } catch (_) {}
-    if (u.startsWith('http://2-29-14-242.sslip.io')) {
-      u = 'https://${u.substring('http://'.length)}';
-    }
+    if (u.startsWith('http://2-29-14-242.sslip.io')) u = 'https://${u.substring('http://'.length)}';
     return u;
   }
 
-  void _showError(String message) {
-    debugPrint('[AppUpdater] $message');
+  /// Petit message en haut, NON bloquant, sans bouton.
+  void _topMessage(String msg) {
     if (!context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger != null) {
-      messenger.showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 6)));
-    }
-  }
-}
-
-/// Petite barre de progression NON bloquante pendant le téléchargement auto.
-class _AutoUpdateProgress extends StatelessWidget {
-  const _AutoUpdateProgress({required this.progress});
-  final ValueNotifier<double?> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<double?>(
-      valueListenable: progress,
-      builder: (context, value, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Mise à jour…', maxLines: 1),
-            const SizedBox(height: 6),
-            LinearProgressIndicator(value: value),
-          ],
-        );
-      },
-    );
+    if (messenger == null) return;
+    messenger.hideCurrentMaterialBanner();
+    messenger.showMaterialBanner(MaterialBanner(
+      content: Text(msg, maxLines: 1, overflow: TextOverflow.ellipsis),
+      actions: const [], // aucun bouton
+      elevation: 1,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    ));
   }
 }

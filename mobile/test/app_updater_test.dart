@@ -2,17 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:angevalencia/core/app_updater_io.dart';
 
 void main() {
-  test('popup mise à jour prête : texte très court, 1 bouton, sans admin', () {
-    expect(kUpdateReadyTitle, 'Mise à jour prête');
-    expect(kUpdateReadyBody, 'Appuyez pour installer');
-    expect(kUpdateReadyButton, 'Installer');
-    final all = '$kUpdateReadyTitle $kUpdateReadyBody $kUpdateReadyButton'.toLowerCase();
+  test('mise à jour 100% automatique : message haut court, AUCUN bouton', () {
+    expect(kUpdateInProgressMessage, 'Mise à jour en cours...');
+    expect(kAppUpToDateMessage, 'App à jour');
+    // pas de bouton "Plus tard" / "Télécharger et installer" / "Installer" exposé
+    final all = '$kUpdateInProgressMessage $kAppUpToDateMessage'.toLowerCase();
+    expect(all.contains('plus tard'), isFalse);
+    expect(all.contains('télécharger et installer'), isFalse);
     expect(all.contains('administrateur'), isFalse);
-    expect(all.contains('admin'), isFalse);
     expect(all.contains('serveur'), isFalse);
-    expect(all.contains('ndk'), isFalse);
-    // max 2 lignes : texte court
-    expect(kUpdateReadyBody.split('\n').length, lessThanOrEqualTo(2));
-    expect(kUpdateReadyBody.length, lessThanOrEqualTo(80));
   });
 }
