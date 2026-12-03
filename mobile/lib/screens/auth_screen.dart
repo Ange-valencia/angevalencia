@@ -166,11 +166,6 @@ class _AuthScreenState extends State<AuthScreen> {
                       style: textTheme.headlineMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: AppColors.textPrimary)),
-                  const SizedBox(height: 4),
-                  Text('Produits de Chine, livrés en Côte d\'Ivoire',
-                      textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium
-                          ?.copyWith(color: AppColors.textMuted)),
                   const SizedBox(height: 28),
 
                   SegmentedButton<bool>(
