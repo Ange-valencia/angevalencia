@@ -2,12 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:angevalencia_admin/core/app_updater_io.dart';
 
 void main() {
-  test('mise à jour 100% automatique : message haut court, AUCUN bouton', () {
-    expect(kUpdateInProgressMessage, 'Mise à jour en cours...');
-    expect(kAppUpToDateMessage, 'App à jour');
-    final all = '$kUpdateInProgressMessage $kAppUpToDateMessage'.toLowerCase();
-    expect(all.contains('plus tard'), isFalse);
-    expect(all.contains('télécharger et installer'), isFalse);
-    expect(all.contains('client'), isFalse);
+  test('mise à jour 100% automatique et silencieuse : AUCUN texte, AUCUN bouton', () {
+    // Plus aucune constante de message d'update exposée.
+    // (kUpdateInProgressMessage / kAppUpToDateMessage supprimés.)
+    expect(kPendingUpdatePathKey, 'pending_update_apk_path');
+    expect(kPendingUpdateVersionKey, 'pending_update_version');
+    expect(kUpdateApkFileName, 'AngeValencia-Admin-update.apk');
+
+    const forbidden = [
+      'plus tard',
+      'télécharger et installer',
+      'mise à jour disponible',
+      'mise à jour en cours',
+      'app à jour',
+    ];
+    final surface = [kPendingUpdatePathKey, kPendingUpdateVersionKey, kUpdateApkFileName].join(' ').toLowerCase();
+    for (final f in forbidden) {
+      expect(surface.contains(f), isFalse);
+    }
   });
 }

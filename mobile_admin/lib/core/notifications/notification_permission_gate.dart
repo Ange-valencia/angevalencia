@@ -125,10 +125,6 @@ class _NotificationPermissionGateState extends State<NotificationPermissionGate>
                 title: Text(widget.title),
                 content: Text(widget.message),
                 actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: const Text('Plus tard'),
-                  ),
                   FilledButton(
                     onPressed: () => Navigator.of(dialogContext).pop(true),
                     child: const Text('Activer'),

@@ -17,20 +17,23 @@ const String kUpdateApkFileName = 'AngeValencia-update.apk';
 const String kPendingUpdatePathKey = 'pending_update_apk_path';
 const String kPendingUpdateVersionKey = 'pending_update_version';
 
-/// Petit message en haut (aucun bouton, rien à valider).
-const String kUpdateInProgressMessage = 'Mise à jour en cours...';
-const String kAppUpToDateMessage = 'App à jour';
-
-/// Mise à jour AUTOMATIQUE, sans rien demander.
-/// Nouvelle version → téléchargement silencieux en arrière-plan + installation auto.
-/// Aucun bouton, aucune popup. Simple bandeau en haut.
-class AppUpdater {
+/// Mise à jour AUTOMATIQUE et SILENCIEUSE.
+///
+/// À l'ouverture de l'app : si une nouvelle version existe, téléchargement
+/// silencieux en arrière-plan. Installation automatique à la fermeture de
+/// l'app. AUCUNE fenêtre, AUCUN texte, AUCUN bouton, AUCUNE question.
+///
+/// Note : Android peut afficher son PROPRE écran système d'installation ;
+/// l'app ne peut pas le supprimer sans être app-système / device-owner.
+class AppUpdater with WidgetsBindingObserver {
   AppUpdater(this.context, this.api);
   final BuildContext context;
   final ApiClient api;
+  bool _observing = false;
 
   Future<void> checkForUpdate({bool silent = true}) async {
     try {
+      _attach();
       final packageInfo = await PackageInfo.fromPlatform();
       final currentVersion = packageInfo.version;
       final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 1;
@@ -47,13 +50,26 @@ class AppUpdater {
       final hasNewVersion = latestBuild > currentBuild || _isNewer(latestVersion, currentVersion);
       if (!hasNewVersion) {
         await _clearPending();
-        _topMessage(kAppUpToDateMessage); // App à jour
-        return;
+        return; // rien à faire, RIEN à afficher
       }
 
-      await _startAutoUpdate(downloadUrl);
+      await _startAutoUpdate(downloadUrl); // silencieux
     } catch (_) {
       // Ne pas bloquer l'app.
+    }
+  }
+
+  void _attach() {
+    if (_observing) return;
+    _observing = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Installation automatique à la fermeture, sans rien demander (best-effort).
+    if (state == AppLifecycleState.detached) {
+      _installPendingSilently();
     }
   }
 
@@ -71,31 +87,35 @@ class AppUpdater {
     return false;
   }
 
-  /// Télécharge + installe toute seule, sans rien demander.
+  /// Télécharge en silence ; installe à la fermeture. RIEN n'est affiché.
   Future<void> _startAutoUpdate(String url) async {
     if (url.isEmpty) return;
     final downloadUrl = _normalizeDownloadUrl(url);
 
     if (!Platform.isAndroid) {
-      try {
-        final uri = Uri.parse(downloadUrl);
-        if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (_) {}
+      // Plateformes non-Android : on n'affiche rien ici.
       return;
     }
 
-    _topMessage(kUpdateInProgressMessage); // Mise à jour en cours...
-
-    final filePath = await _downloadApk(downloadUrl);
-    if (filePath == null) {
-      _topMessage(kAppUpToDateMessage);
-      return;
-    }
+    final filePath = await _downloadApk(downloadUrl); // arrière-plan, silencieux
+    if (filePath == null) return;
 
     await _markPending(filePath);
-    await _installUpdate(filePath); // installation automatique, sans bouton
+    // Pas d'installation immédiate : installation à la fermeture (didChangeAppLifecycleState).
+  }
 
-    _topMessage(kAppUpToDateMessage); // App à jour
+  Future<void> _installPendingSilently() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final path = prefs.getString(kPendingUpdatePathKey);
+      if (path == null) return;
+      final file = File(path);
+      if (!file.existsSync() || file.lengthSync() <= 0 || !_looksLikeApk(file)) {
+        await _clearPending();
+        return;
+      }
+      await _installUpdate(path);
+    } catch (_) {}
   }
 
   Future<String?> _downloadApk(String downloadUrl) async {
@@ -119,13 +139,13 @@ class AppUpdater {
       if (!file.existsSync() || file.lengthSync() <= 0) return null;
       if (!_looksLikeApk(file)) return null;
       return filePath;
-    } catch (e, st) {
-      debugPrint('[AppUpdater] téléchargement automatique échec : $e\n$st');
+    } catch (_) {
       return null;
     }
   }
 
   /// Installe l'APK tout seul, sans bouton, sans désinstaller.
+  /// Android peut afficher son écran système d'installation (non supprimable).
   Future<void> _installUpdate(String filePath) async {
     try {
       final bool canInstall = await _ensureInstallPermission();
@@ -134,8 +154,7 @@ class AppUpdater {
       if (result.type != ResultType.done) {
         await _openApkWithNativeInstaller(filePath);
       }
-    } catch (e, st) {
-      debugPrint('[AppUpdater] ouverture installateur échec : $e\n$st');
+    } catch (_) {
       await _openApkWithNativeInstaller(filePath);
     }
   }
@@ -200,19 +219,5 @@ class AppUpdater {
     } catch (_) {}
     if (u.startsWith('http://2-29-14-242.sslip.io')) u = 'https://${u.substring('http://'.length)}';
     return u;
-  }
-
-  /// Petit message en haut, NON bloquant, sans bouton.
-  void _topMessage(String msg) {
-    if (!context.mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.hideCurrentMaterialBanner();
-    messenger.showMaterialBanner(MaterialBanner(
-      content: Text(msg, maxLines: 1, overflow: TextOverflow.ellipsis),
-      actions: const [], // aucun bouton
-      elevation: 1,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-    ));
   }
 }
