@@ -21,6 +21,39 @@ MAX_W = 1600  # compression serveur : grand côté ≤1600 px
 JPEG_Q = 85   # qualité JPEG : ~25× plus léger que l'original sans perte visible
 
 
+def store_uploaded_image(db: Session, file: UploadFile) -> Media:
+    """Valide/compresse une image uploadée et la stocke en base.
+
+    Partagé par l'upload admin (produits) et les photos du chat (client/admin).
+    L'appelant contrôle le commit (le `Media` est flushé, l'id est disponible).
+    """
+    data = file.file.read()
+    if not data:
+        raise HTTPException(400, "Fichier vide")
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Image trop lourde (max ~5 Mo) — réduis la photo")
+    content_type = file.content_type
+    try:
+        img = Image.open(BytesIO(data))
+        img = ImageOps.exif_transpose(img)
+        img.thumbnail((MAX_W, MAX_W), Image.LANCZOS)
+        out = BytesIO()
+        if img.mode in ("RGBA", "P", "LA"):
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            bg.paste(img, mask=img.split()[-1])
+            img = bg
+        img.convert("RGB").save(out, "JPEG", quality=JPEG_Q, optimize=True)
+        if len(out.getvalue()) < len(data):
+            data = out.getvalue()
+            content_type = "image/jpeg"
+    except Exception:
+        pass
+    media = Media(mimetype=content_type or "image/jpeg", data=data)
+    db.add(media)
+    db.flush()
+    return media
+
+
 @router.post("/admin/uploads")
 def upload_media(
     request: Request,
@@ -29,28 +62,7 @@ def upload_media(
     _: User = Depends(require_admin),
 ):
     """Reçoit une image (multipart), la stocke en base, renvoie son URL."""
-    data = file.file.read()
-    if not data:
-        raise HTTPException(400, "Fichier vide")
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "Image trop lourde (max ~5 Mo) — réduis la photo")
-    try:
-        img = Image.open(BytesIO(data))
-        img = ImageOps.exif_transpose(img)
-        img.thumbnail((1600, 1600), Image.LANCZOS)
-        out = BytesIO()
-        if img.mode in ("RGBA", "P", "LA"):
-            bg = Image.new("RGB", img.size, (255, 255, 255))
-            bg.paste(img, mask=img.split()[-1])
-            img = bg
-        img.convert("RGB").save(out, "JPEG", quality=85, optimize=True)
-        if len(out.getvalue()) < len(data):
-            data = out.getvalue()
-            file.content_type = "image/jpeg"
-    except Exception:
-        pass
-    media = Media(mimetype=file.content_type or "image/jpeg", data=data)
-    db.add(media)
+    media = store_uploaded_image(db, file)
     db.commit()
     db.refresh(media)
     base = str(request.base_url).rstrip("/")

@@ -4,8 +4,9 @@ import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../models.dart';
 import '../providers/auth_provider.dart';
+import '../providers/chat_provider.dart';
 import '../theme.dart';
-import '../widgets/whatsapp_button.dart';
+import 'support_chat_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -66,12 +67,11 @@ class _AccountScreenState extends State<AccountScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
+    final chat = context.watch<ChatProvider>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Mon compte')),
-      body: Stack(
-        children: [
-          ListView(
+      body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             children: [
           Container(
@@ -106,6 +106,59 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
               ),
             ]),
+          ),
+          const SizedBox(height: 16),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const SupportConversationsScreen())),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.beigeLight,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.beigeDark),
+              ),
+              child: Row(children: [
+                CircleAvatar(
+                  backgroundColor: AppColors.orange.withValues(alpha: 0.15),
+                  child: const Icon(Icons.support_agent_outlined,
+                      color: AppColors.orangeDark),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Assistance Angevalencia',
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w800)),
+                      SizedBox(height: 2),
+                      Text(
+                        "Discuter avec la boutique : l'assistant répond tout de suite, un administrateur peut prendre le relais.",
+                        style: TextStyle(
+                            fontSize: 12.5, color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (chat.unreadTotal > 0)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.error,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text('${chat.unreadTotal}',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                const Icon(Icons.chevron_right, color: AppColors.textMuted),
+              ]),
+            ),
           ),
           const SizedBox(height: 16),
           _label('Ville de récupération'),
@@ -149,10 +202,7 @@ class _AccountScreenState extends State<AccountScreen> {
             onPressed: () => context.read<AuthProvider>().logout(),
             child: const Text('Se déconnecter'),
           ),
-          ],
-          ),
-          const WhatsAppButton(),
-        ],
+            ],
       ),
     );
   }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
+import 'providers/chat_provider.dart';
 import 'core/api_client.dart';
 import 'core/app_updater.dart';
 import 'core/handoff.dart';
@@ -58,6 +59,9 @@ class AngeValenciaApp extends StatelessWidget {
           create: (ctx) => AuthProvider(ctx.read<ApiClient>()),
         ),
         ChangeNotifierProvider<CartProvider>(create: (_) => CartProvider()),
+        ChangeNotifierProvider<ChatProvider>(
+          create: (ctx) => ChatProvider(ctx.read<ApiClient>()),
+        ),
       ],
       child: MaterialApp(
         title: 'AngeValencia',

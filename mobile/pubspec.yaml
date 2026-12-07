@@ -46,6 +46,9 @@ dependencies:
   webview_flutter_android: ^4.14.1
   flutter_local_notifications: ^23.0.0
   workmanager: ^0.10.10
+  # Assistance par écrit : photos jointes aux messages (galerie/appareil photo)
+  image_picker: ^1.2.0
+  http_parser: ^4.0.2
 
 dev_dependencies:
   flutter_test:

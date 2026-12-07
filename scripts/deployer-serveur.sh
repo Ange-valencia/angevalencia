@@ -34,6 +34,11 @@ done
 BACKEND_FILES=(
   app/api/app_config.py
   app/api/auth.py
+  app/api/chat.py
+  app/api/uploads.py
+  app/bootstrap.py
+  app/chat/__init__.py
+  app/chat/robot.py
   app/config.py
   app/main.py
   app/models.py

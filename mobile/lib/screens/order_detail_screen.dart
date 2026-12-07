@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../models.dart';
+import '../providers/chat_provider.dart';
 import '../theme.dart';
+import 'support_chat_screen.dart';
 import '../widgets/order_tracking_progress.dart';
 import '../widgets/payment_instructions.dart';
 import '../widgets/transport_receipt.dart';
@@ -79,6 +81,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     }
   }
 
+  Future<void> _askAboutOrder() async {
+    try {
+      final created = await context
+          .read<ChatProvider>()
+          .createConversation(orderId: widget.orderId);
+      if (!mounted || created == null) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => SupportChatScreen(conversationId: created.id)));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -133,6 +151,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
           const Text(
             'Progression de votre colis',
             style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _askAboutOrder,
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: const Text('Question sur cette commande'),
           ),
           const SizedBox(height: 16),
           if (order.isTrackingArrived) ...[

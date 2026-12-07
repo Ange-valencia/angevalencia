@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -57,6 +58,24 @@ class ApiClient {
     final res =
         await _client.put(_uri(path), headers: _headers, body: jsonEncode(body ?? {}));
     return _decode(res);
+  }
+
+  /// Envoi d'image en multipart (photo jointe à un message de l'Assistance).
+  /// [path] complet après `/api`, ex. `/chat/upload`. Renvoie `{id, url}`.
+  Future<Map<String, dynamic>> uploadImage(String path, Uint8List bytes,
+      {String filename = 'photo.jpg',
+      String contentType = 'image/jpeg'}) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers['Authorization'] = 'Bearer $_token'
+      ..files.add(http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: MediaType.parse(contentType),
+      ));
+    final streamed = await _client.send(request);
+    final res = await http.Response.fromStream(streamed);
+    return (_decode(res) as Map).cast<String, dynamic>();
   }
 
   dynamic _decode(http.Response res) {

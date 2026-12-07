@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../models.dart';
 import '../providers/cart_provider.dart';
+import '../providers/chat_provider.dart';
 import '../theme.dart';
+import 'support_chat_screen.dart';
 
 class ProductDetailScreen extends StatefulWidget {
   const ProductDetailScreen({super.key, required this.product});
@@ -137,6 +139,22 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     return widget.product.reviewCount;
   }
 
+  Future<void> _askAboutProduct() async {
+    try {
+      final created = await context
+          .read<ChatProvider>()
+          .createConversation(productId: widget.product.id);
+      if (!mounted || created == null) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => SupportChatScreen(conversationId: created.id)));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
@@ -196,6 +214,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     'paiement des frais de transport.',
                     style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
                   ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _askAboutProduct,
+                  icon: const Icon(Icons.chat_bubble_outline),
+                  label: const Text('Poser une question sur ce produit'),
                 ),
                 if (product.sizes.isNotEmpty) ...[
                   const SizedBox(height: 20),

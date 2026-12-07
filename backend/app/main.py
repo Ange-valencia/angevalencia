@@ -4,8 +4,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import (admin, app_config, app_update, auth, catalog, notifications, orders,
-                  payments, reviews, stock_robot, suppliers, transport, uploads)
+from .api import (admin, app_config, app_update, auth, catalog, chat, notifications,
+                  orders, payments, reviews, stock_robot, suppliers, transport,
+                  uploads)
 from .bootstrap import bootstrap
 from .config import settings
 from .database import Base, engine
@@ -88,6 +89,9 @@ app.include_router(app_config.router, prefix=f"{prefix}", tags=["app-config"])
 # Robot intelligent de stock
 app.include_router(stock_robot.router, prefix=f"{prefix}/admin/stock-robot", tags=["robot-stock"])
 app.include_router(suppliers.router, prefix=f"{prefix}/admin/suppliers", tags=["fournisseurs"])
+# Messagerie écrite Assistance + robot de communication (aucun appel vocal/vidéo)
+app.include_router(chat.router, prefix=f"{prefix}/chat", tags=["assistance"])
+app.include_router(chat.admin_router, prefix=f"{prefix}/admin/chat", tags=["centre-de-communication"])
 
 
 @app.get("/")

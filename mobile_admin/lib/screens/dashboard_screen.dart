@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/api_client.dart';
 import '../providers/admin_auth.dart';
 import '../theme.dart';
 import 'account_screen.dart';
+import 'communication_center_screen.dart';
 import 'categories_screen.dart';
 import 'clients_screen.dart';
 import 'orders_screen.dart';
@@ -80,6 +82,7 @@ class DashboardScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const StockRobotScreen())),
               ),
+              const _CommunicationTile(),
               _Tile(
                 icon: Icons.category_outlined,
                 label: 'Catégories',
@@ -136,6 +139,49 @@ class DashboardScreen extends StatelessWidget {
   }
 }
 
+/// Tuile « Centre de communication » avec compteur de conversations en attente.
+class _CommunicationTile extends StatefulWidget {
+  const _CommunicationTile();
+
+  @override
+  State<_CommunicationTile> createState() => _CommunicationTileState();
+}
+
+class _CommunicationTileState extends State<_CommunicationTile> {
+  int _pending = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res =
+          await context.read<ApiClient>().get('/admin/chat/stats');
+      if (!mounted || res is! Map) return;
+      setState(() => _pending = (res['pending_conversations'] ?? 0) as int);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _Tile(
+      icon: Icons.chat_bubble_outline,
+      label: 'Centre de communication',
+      subtitle: 'Clients & robot IA',
+      color: AppColors.orange,
+      badge: _pending,
+      onTap: () async {
+        await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const CommunicationCenterScreen()));
+        if (mounted) _load();
+      },
+    );
+  }
+}
+
 class _Tile extends StatelessWidget {
   const _Tile({
     required this.icon,
@@ -143,6 +189,7 @@ class _Tile extends StatelessWidget {
     required this.subtitle,
     required this.color,
     required this.onTap,
+    this.badge = 0,
   });
 
   final IconData icon;
@@ -150,6 +197,7 @@ class _Tile extends StatelessWidget {
   final String subtitle;
   final Color color;
   final VoidCallback onTap;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -167,12 +215,32 @@ class _Tile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              child: Icon(icon, color: Colors.white, size: 24),
-            ),
+            Stack(clipBehavior: Clip.none, children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration:
+                    BoxDecoration(color: color, shape: BoxShape.circle),
+                child: Icon(icon, color: Colors.white, size: 24),
+              ),
+              if (badge > 0)
+                Positioned(
+                  right: -6,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: const BoxDecoration(
+                      color: AppColors.error,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text('$badge',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                ),
+            ]),
             const SizedBox(height: 10),
             Text(label,
                 style: const TextStyle(

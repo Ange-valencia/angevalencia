@@ -44,6 +44,9 @@ class User(Base, TimestampMixin):
 
     notifications: Mapped[list["Notification"]] = relationship(
         back_populates="user", order_by="Notification.id.desc()")
+    conversations: Mapped[list["Conversation"]] = relationship(
+        back_populates="client", foreign_keys="Conversation.client_id",
+        order_by="Conversation.id.desc()")
 
 
 # ---------------------------------------------------------------- transport
@@ -397,6 +400,108 @@ class Media(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     mimetype: Mapped[str] = mapped_column(String(60), default="image/jpeg")
     data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+# ---------------------------------------------------------------- chat / assistance
+CONVERSATION_MODES = ("human", "robot", "assistance")
+CONVERSATION_STATUSES = ("open", "closed")
+MESSAGE_SENDER_TYPES = ("client", "admin", "robot", "system")
+MESSAGE_STATUSES = ("sent", "draft", "discarded")
+
+
+class Conversation(Base, TimestampMixin):
+    """Conversation écrite entre un client et AngeValencia (application).
+
+    Une conversation = un sujet (question produit, commande, problème...).
+    Le client peut en créer plusieurs et reprendre chacune où il l'a laissée.
+
+    `mode` (par conversation) :
+    - human      : seul l'administrateur répond (robot muet) ;
+    - robot      : le robot répond seul, dans les limites de ses données réelles ;
+    - assistance : le robot prépare des réponses (brouillons), l'admin valide l'envoi.
+    `needs_human` : transfert demandé/détecté (client, problème, photo...) —
+    tant qu'il est vrai, le robot ne répond plus automatiquement.
+    """
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="open", server_default="open", index=True)
+    # open|closed
+    mode: Mapped[str] = mapped_column(String(20), default="robot", server_default="robot", index=True)
+    # human|robot|assistance (voir CONVERSATION_MODES)
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", index=True)
+    handoff_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Contexte du robot : dernier produit / commande explicitement évoqués.
+    context_product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id"), nullable=True)
+    context_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id"), nullable=True)
+    robot_context: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    client: Mapped["User"] = relationship(
+        back_populates="conversations", foreign_keys=[client_id])
+    messages: Mapped[list["ChatMessage"]] = relationship(
+        back_populates="conversation", order_by="ChatMessage.id",
+        cascade="all, delete-orphan")
+    context_product: Mapped["Product | None"] = relationship(foreign_keys=[context_product_id])
+    context_order: Mapped["Order | None"] = relationship(foreign_keys=[context_order_id])
+
+
+class ChatMessage(Base, TimestampMixin):
+    """Message écrit d'une conversation. Aucun appel vocal/vidéo : que de l'écrit.
+
+    Réception client (« envoyé / reçu / lu ») :
+    - envoyé  : la ligne existe (accusé du serveur) ;
+    - reçu    : `delivered_at` renseigné quand l'application du destinataire
+                récupère le message (GET messages) ;
+    - lu      : `read_at` renseigné via l'action explicite « lu ».
+
+    En mode assistance, le brouillon du robot a `status="draft"` : il n'est
+    jamais visible du client tant que l'admin ne l'a pas validé (`sent`).
+    """
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    sender_type: Mapped[str] = mapped_column(String(20), index=True)
+    # client|admin|robot|system
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(30), default="chat", server_default="chat")
+    # chat|photo|system|handoff|mode
+    intent: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="sent", server_default="sent", index=True)
+    # sent|draft|discarded
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+    sender: Mapped["User | None"] = relationship(foreign_keys=[sender_id])
+    media: Mapped["Media | None"] = relationship(foreign_keys=[media_id])
+
+
+class ChatRobotConfig(Base, TimestampMixin):
+    """Réglages globaux du robot de communication (ligne unique id=1).
+
+    L'administrateur active/désactive le robot pour toute la boutique ici ;
+    le mode par conversation (Conversation.mode) affine ensuite au cas par cas.
+    """
+    __tablename__ = "chat_robot_config"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # toujours 1
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    default_mode: Mapped[str] = mapped_column(String(20), default="robot", server_default="robot")
+    # human|robot|assistance — appliqué aux NOUVELLES conversations
+    greeting: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
 # ---------------------------------------------------------------- code oublié

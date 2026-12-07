@@ -14,11 +14,13 @@ Achat géré par l'équipe AngeValencia, puis récupération par le client en co
 - `docs/STACK.md` — stack technique
 - `docs/BASE-DONNEES.md` — modèle de données
 - `docs/BACKLOG.md` — plan de développement
+- `docs/CHAT-INTELLIGENT.md` — Assistance par écrit + robot de communication (modes, API, invariants)
 
 ## Structure
 ```
 angevalencia/
 ├── docs/
-├── backend/        # API FastAPI (à construire)
-└── mobile/         # App Flutter (à construire)
+├── backend/        # API FastAPI
+├── mobile/         # App Flutter client (onglet Assistance intégré)
+└── mobile_admin/   # App Flutter administration (Centre de communication)
 ```

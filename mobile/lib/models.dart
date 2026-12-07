@@ -477,3 +477,152 @@ String legacyTrackingStatus(String status) => const {
 
 String trackingLabel(String status) =>
     trackingStepLabels[status] ?? status;
+
+// ---------------------------------------------------------------------------
+// Assistance par écrit (chat client <-> boutique, aucun appel vocal/vidéo)
+// ---------------------------------------------------------------------------
+
+class ChatMessage {
+  final int id;
+  final int conversationId;
+  final String senderType; // client|admin|robot|system
+  final int? senderId;
+  final String senderName;
+  final String body;
+  final int? mediaId;
+  final String? mediaUrl;
+  final String kind;
+  final String? intent;
+  final String status; // sent|draft|discarded
+  final DateTime? deliveredAt;
+  final DateTime? readAt;
+  final DateTime? createdAt;
+
+  const ChatMessage({
+    required this.id,
+    required this.conversationId,
+    required this.senderType,
+    this.senderId,
+    this.senderName = '',
+    this.body = '',
+    this.mediaId,
+    this.mediaUrl,
+    this.kind = 'chat',
+    this.intent,
+    this.status = 'sent',
+    this.deliveredAt,
+    this.readAt,
+    this.createdAt,
+  });
+
+  bool get isMine => senderType == 'client';
+  bool get isRobot => senderType == 'robot';
+  bool get isAdmin => senderType == 'admin';
+  bool get isSystem => senderType == 'system';
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
+        id: json['id'] ?? 0,
+        conversationId: json['conversation_id'] ?? 0,
+        senderType: json['sender_type'] ?? 'system',
+        senderId: json['sender_id'],
+        senderName: json['sender_name'] ?? '',
+        body: json['body'] ?? '',
+        mediaId: json['media_id'],
+        mediaUrl: json['media_url'],
+        kind: json['kind'] ?? 'chat',
+        intent: json['intent'],
+        status: json['status'] ?? 'sent',
+        deliveredAt: json['delivered_at'] != null
+            ? DateTime.tryParse(json['delivered_at'])
+            : null,
+        readAt:
+            json['read_at'] != null ? DateTime.tryParse(json['read_at']) : null,
+        createdAt: json['created_at'] != null
+            ? DateTime.tryParse(json['created_at'])
+            : null,
+      );
+}
+
+class ChatConversation {
+  final int id;
+  final int clientId;
+  final String? subject;
+  final String status; // open|closed
+  final String mode; // human|robot|assistance (choisi)
+  final String effectiveMode; // tient compte du robot global
+  final bool robotGlobalEnabled;
+  final bool needsHuman;
+  final int? contextProductId;
+  final int? contextOrderId;
+  final String? contextProductName;
+  final String? contextOrderCode;
+  final DateTime? lastMessageAt;
+  final DateTime? createdAt;
+  final int unreadForClient;
+  final int unreadForAdmin;
+  final int pendingDrafts;
+  final ChatMessage? lastMessage;
+
+  const ChatConversation({
+    required this.id,
+    required this.clientId,
+    this.subject,
+    this.status = 'open',
+    this.mode = 'robot',
+    this.effectiveMode = 'robot',
+    this.robotGlobalEnabled = true,
+    this.needsHuman = false,
+    this.contextProductId,
+    this.contextOrderId,
+    this.contextProductName,
+    this.contextOrderCode,
+    this.lastMessageAt,
+    this.createdAt,
+    this.unreadForClient = 0,
+    this.unreadForAdmin = 0,
+    this.pendingDrafts = 0,
+    this.lastMessage,
+  });
+
+  bool get isClosed => status == 'closed';
+  String get title =>
+      (subject != null && subject!.trim().isNotEmpty)
+          ? subject!
+          : 'Conversation avec AngeValencia';
+
+  factory ChatConversation.fromJson(Map<String, dynamic> json) =>
+      ChatConversation(
+        id: json['id'] ?? 0,
+        clientId: json['client_id'] ?? 0,
+        subject: json['subject'],
+        status: json['status'] ?? 'open',
+        mode: json['mode'] ?? 'robot',
+        effectiveMode: json['effective_mode'] ?? json['mode'] ?? 'robot',
+        robotGlobalEnabled: json['robot_global_enabled'] ?? true,
+        needsHuman: json['needs_human'] ?? false,
+        contextProductId: json['context_product_id'],
+        contextOrderId: json['context_order_id'],
+        contextProductName: json['context_product_name'],
+        contextOrderCode: json['context_order_code'],
+        lastMessageAt: json['last_message_at'] != null
+            ? DateTime.tryParse(json['last_message_at'])
+            : null,
+        createdAt: json['created_at'] != null
+            ? DateTime.tryParse(json['created_at'])
+            : null,
+        unreadForClient: json['unread_for_client'] ?? 0,
+        unreadForAdmin: json['unread_for_admin'] ?? 0,
+        pendingDrafts: json['pending_drafts'] ?? 0,
+        lastMessage: json['last_message'] != null
+            ? ChatMessage.fromJson(
+                Map<String, dynamic>.from(json['last_message'] as Map))
+            : null,
+      );
+}
+
+/// Libellé du mode de conversation côté client.
+String chatModeLabel(String effectiveMode) => switch (effectiveMode) {
+      'robot' => 'Assistant automatique',
+      'assistance' => 'Assistant + équipe',
+      _ => 'Équipe AngeValencia',
+    };

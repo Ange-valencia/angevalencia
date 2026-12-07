@@ -304,6 +304,12 @@ def seed_robot_state(db: Session) -> None:
         db.add(RobotState(id=1, status="active", config={}))
 
 
+def seed_chat_robot_config(db: Session) -> None:
+    from .models import ChatRobotConfig
+    if db.get(ChatRobotConfig, 1) is None:
+        db.add(ChatRobotConfig(id=1, enabled=True, default_mode="robot"))
+
+
 def bootstrap() -> None:
     db = SessionLocal()
     try:
@@ -313,6 +319,7 @@ def bootstrap() -> None:
         seed_users(db)
         seed_payment_config(db)
         seed_robot_state(db)
+        seed_chat_robot_config(db)
         backfill_order_tracking(db)
         backfill_subcategories(db)
         db.commit()
