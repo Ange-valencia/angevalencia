@@ -167,6 +167,15 @@ def _migrate(db: Session) -> None:
             db.commit()
         except Exception:
             db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+    if "variant_id" not in existing_oi:
+        # Drift constaté en production (2026-12-07) : order_items créé avant
+        # le robot de stock, sans variant_id -> toute lecture/creation de
+        # ligne de commande échouait. Ajout additif, aucune donnée touchée.
+        try:
+            db.execute(text("ALTER TABLE order_items ADD COLUMN variant_id INTEGER"))
+            db.commit()
+        except Exception:
+            db.rollback()
     existing_o = {c["name"] for c in inspect(db.get_bind()).get_columns("orders")}
     if "pickup_code" not in existing_o:
         try:
