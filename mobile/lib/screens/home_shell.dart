@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/responsive.dart';
 import '../providers/cart_provider.dart';
 import '../providers/chat_provider.dart';
+import '../theme.dart';
 import 'account_screen.dart';
 import 'cart_screen.dart';
 import 'home_screen.dart';
@@ -77,49 +79,80 @@ class _HomeShellState extends State<HomeShell> {
       Icons.support_agent_outlined,
     ];
 
+    void select(int i) {
+      setState(() => _index = i);
+      // Retour sur l'accueil → catalogue actualisé.
+      if (i == 0) _homeKey.currentState?.refreshCatalog();
+    }
+
+    Widget badgeIcon(int i, Color color) {
+      final badge = i == 2 && cart.count > 0
+          ? '${cart.count}'
+          : i == 4 && chat.unreadTotal > 0
+              ? '${chat.unreadTotal}'
+              : null;
+      return Stack(clipBehavior: Clip.none, children: [
+        Icon(icons[i], color: color),
+        if (badge != null)
+          Positioned(
+            right: -8,
+            top: -6,
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: const BoxDecoration(
+                color: Colors.red,
+                shape: BoxShape.circle,
+              ),
+              child: Text(badge,
+                  style: const TextStyle(color: Colors.white, fontSize: 9)),
+            ),
+          ),
+      ]);
+    }
+
+    final body = IndexedStack(index: _index, children: screens);
+
+    // Grand écran (ordinateur / grande tablette) : rail latéral ;
+    // téléphone et tablette portrait : barre basse historique.
+    if (AppResponsive.isExpanded(context)) {
+      return Scaffold(
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: select,
+              labelType: NavigationRailLabelType.all,
+              leading: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Icon(Icons.storefront,
+                    color: AppColors.orange, size: 28),
+              ),
+              destinations: [
+                for (var i = 0; i < labels.length; i++)
+                  NavigationRailDestination(
+                    icon: badgeIcon(i, AppColors.orangeDark),
+                    selectedIcon:
+                        Icon(icons[i], color: AppColors.orangeDark),
+                    label: Text(labels[i]),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
-      body: IndexedStack(index: _index, children: screens),
+      body: body,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) {
-          setState(() => _index = i);
-          // Retour sur l'accueil → catalogue actualisé.
-          if (i == 0) _homeKey.currentState?.refreshCatalog();
-        },
+        onDestinationSelected: select,
         destinations: [
           for (var i = 0; i < labels.length; i++)
             NavigationDestination(
-              icon: Stack(clipBehavior: Clip.none, children: [
-                Icon(icons[i], color: Colors.white70),
-                if (i == 2 && cart.count > 0)
-                  Positioned(
-                    right: -8,
-                    top: -6,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text('${cart.count}',
-                          style: const TextStyle(color: Colors.white, fontSize: 9)),
-                    ),
-                  ),
-                if (i == 4 && chat.unreadTotal > 0)
-                  Positioned(
-                    right: -8,
-                    top: -6,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text('${chat.unreadTotal}',
-                          style: const TextStyle(color: Colors.white, fontSize: 9)),
-                    ),
-                  ),
-              ]),
+              icon: badgeIcon(i, Colors.white70),
               selectedIcon: Icon(icons[i], color: Colors.white),
               label: labels[i],
             ),

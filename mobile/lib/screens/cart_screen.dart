@@ -124,7 +124,10 @@ class _CartLineTile extends StatelessWidget {
                 ? const Icon(Icons.image_outlined, color: AppColors.textMuted)
                 : ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(product.images.first,
+                    child: Image.network(
+                        product.thumbImages.isNotEmpty
+                            ? product.thumbImages.first
+                            : product.images.first,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => const Icon(Icons.image_outlined)),
                   ),

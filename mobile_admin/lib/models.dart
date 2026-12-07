@@ -1,3 +1,5 @@
+import 'core/api_client.dart';
+
 class Payment {
   final int id;
   final String type;
@@ -150,6 +152,9 @@ class Product {
   final bool isPopular;
   final bool isActive;
   final List<String> images;
+
+  /// Miniatures alignées sur [images] (thumbnail_url du serveur si présente).
+  final List<String> thumbImages;
   final List<String> sizes;
   final List<String> colors;
 
@@ -168,6 +173,7 @@ class Product {
     this.isPopular = false,
     this.isActive = true,
     this.images = const [],
+    this.thumbImages = const [],
     this.sizes = const [],
     this.colors = const [],
     this.purchasePriceXof,
@@ -180,7 +186,25 @@ class Product {
   bool get hasPromo =>
       promoPriceXof != null && promoPriceXof! > 0 && promoPriceXof! < priceXof;
 
-  factory Product.fromJson(Map<String, dynamic> json) => Product(
+  factory Product.fromJson(Map<String, dynamic> json) {
+    // Images : tolère [{url, thumbnail_url}] (actuel), [String] (ancien) et
+    // URLs relatives/anciennes absolues — toujours résolues en absolu https.
+    final imageList = <String>[];
+    final thumbList = <String>[];
+    for (final i in (json['images'] ?? []) as List) {
+      final rawUrl = i is Map
+          ? (i['url'] ?? '').toString()
+          : i.toString();
+      final url = ApiClient.resolveMediaUrl(rawUrl, ApiClient.baseUrl);
+      if (url.isEmpty) continue;
+      imageList.add(url);
+      final rawThumb = i is Map ? (i['thumbnail_url'] ?? '').toString() : '';
+      final thumb = rawThumb.isEmpty
+          ? url
+          : ApiClient.resolveMediaUrl(rawThumb, ApiClient.baseUrl);
+      thumbList.add(thumb.isEmpty ? url : thumb);
+    }
+    return Product(
         id: json['id'],
         categoryId: json['category_id'],
         subcategory: json['subcategory'],
@@ -196,9 +220,8 @@ class Product {
             : null,
         isPopular: json['is_popular'] ?? false,
         isActive: json['is_active'] ?? true,
-        images: ((json['images'] ?? []) as List)
-            .map((i) => i['url'] as String)
-            .toList(),
+        images: imageList,
+        thumbImages: thumbList,
         sizes: ((json['sizes'] ?? []) as List)
             .map((s) => s['size_label'] as String)
             .toList(),
@@ -207,7 +230,8 @@ class Product {
             .toList(),
         purchasePriceXof: json['purchase_price_xof'],
         stockTracking: json['stock_tracking'] ?? false,
-      );
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'category_id': categoryId,
@@ -224,7 +248,11 @@ class Product {
             : null,
         'is_popular': isPopular,
         'is_active': isActive,
-        'images': images,
+        // Forme canonique stockée serveur : relative /api/media/{id} pour
+        // nos médias (jamais de scheme/host figé), URL externe inchangée.
+        'images': images
+            .map((u) => ApiClient.canonicalMediaPath(u) ?? u)
+            .toList(),
         'sizes': sizes,
         'colors': colors,
         'purchase_price_xof': purchasePriceXof,

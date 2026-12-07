@@ -1,57 +1,233 @@
-"""Upload de médias (photos produits) et expédition des fichiers.
+"""Upload et expédition des images (produits + photos du chat).
 
-Vercel ne garantit pas de stockage persistant sur disque : les images uploadées
-par l'admin sont donc stockées en base et servies via GET /api/media/{id}.
+Stockage : fichiers persistants sous `settings.media_storage_dir`
+(« {id}/original.jpg » + variantes « {id}/w640.jpg » générées à la demande),
+servis publiquement via `GET /api/media/{id}`. Les anciennes images déjà en
+base (blob dans `media.data`, sans `storage_path`) restent servies telles
+ quelles — compatibilité ascendante.
+
+URLs fiables : la forme canonique stockée pour un média est le **chemin
+relatif** `/api/media/{id}` (jamais de scheme/host figé en base). Les
+réponses API reconstruisent l'URL absolue à la volée depuis la base
+publique (en-têtes `X-Forwarded-*` de Caddy, ou `PUBLIC_BASE_URL`), ce qui
+corrige aussi les anciennes URLs absolues `http://…` déjà en base.
 """
+import re
 from io import BytesIO
+from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..core.dependencies import require_admin
 from ..database import get_db
 from ..models import Media, User
+from ..schemas import ProductOut
 
 router = APIRouter()
 
-MAX_UPLOAD = 6 * 1024 * 1024  # ~6 Mo (limite Vercel : 4,5 Mo de corps de requête)
-
 MAX_W = 1600  # compression serveur : grand côté ≤1600 px
-JPEG_Q = 85   # qualité JPEG : ~25× plus léger que l'original sans perte visible
+JPEG_Q = 85
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
+VARIANT_WIDTHS = {"thumb": 640, "card": 320}
+
+_MEDIA_ID_IN_PATH = re.compile(r"/api/media/(\d+)")
+
+
+def _max_bytes() -> int:
+    return max(1, settings.max_upload_mb) * 1024 * 1024
+
+
+# ------------------------------------------------------------------ URLs
+def public_base_url(request: Request | None = None) -> str:
+    """Base publique (scheme://host[:port]) pour reconstruire les URLs."""
+    configured = (settings.public_base_url or "").strip().rstrip("/")
+    if configured:
+        return configured
+    if request is None:
+        return ""
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https")
+    proto = proto.split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or request.url.netloc)
+    host = host.split(",")[0].strip()
+    return f"{proto}://{host}" if host else ""
+
+
+def media_id_of(url: str | None) -> int | None:
+    """Extrait l'id média d'une URL/chemin `/api/media/{id}` (toute forme)."""
+    if not url:
+        return None
+    m = _MEDIA_ID_IN_PATH.search(url)
+    return int(m.group(1)) if m else None
+
+
+def relative_media_path(url: str | None, variant: str | None = None) -> str | None:
+    """Forme canonique relative `/api/media/{id}[?variant=…]` ou None si externe."""
+    mid = media_id_of(url)
+    if mid is None:
+        return None
+    if variant is None and url:
+        query = urlparse(url).query
+        if "variant=" in query:
+            variant = query.split("variant=", 1)[1].split("&")[0] or None
+    path = f"/api/media/{mid}"
+    return f"{path}?variant={variant}" if variant else path
+
+
+def normalize_stored_image_url(url: str | None) -> str:
+    """URL à stocker en `product_images.url` : relative `/api/media/{id}`
+    pour nos médias (quel que soit l'hôte/scheme reçu), inchangée sinon."""
+    text = (url or "").strip()
+    rel = relative_media_path(text)
+    return rel if rel is not None else text
+
+
+def absolutize_media_url(url: str | None, request: Request | None = None,
+                         variant: str | None = None) -> str:
+    """URL absolue prête à charger par les apps, reconstruite sur la base
+    publique courante. Les URLs externes (hors `/api/media/`) sont inchangées."""
+    text = (url or "").strip()
+    if not text:
+        return text
+    rel = relative_media_path(text, variant=variant)
+    if rel is None:
+        return text
+    base = public_base_url(request)
+    return f"{base}{rel}" if base else rel
+
+
+def product_out_with_media(product, request: Request | None = None) -> ProductOut:
+    """ProductOut avec URLs images reconstruites (https public + miniature)."""
+    out = ProductOut.model_validate(product)
+    for image in out.images:
+        mid = media_id_of(image.url)
+        image.media_id = mid
+        image.url = absolutize_media_url(image.url, request)
+        image.thumbnail_url = absolutize_media_url(
+            image.url, request, variant="thumb") if mid else image.url
+    return out
+
+
+# ------------------------------------------------------------------ stockage
+def _storage_root() -> Path | None:
+    root = Path(settings.media_storage_dir)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        return root if root.is_dir() else None
+    except OSError:
+        return None
+
+
+def _media_source_bytes(media: Media) -> bytes | None:
+    if media.storage_path:
+        path = Path(settings.media_storage_dir) / media.storage_path
+        try:
+            if path.is_file():
+                return path.read_bytes()
+        except OSError:
+            pass
+    return media.data or None
+
+
+def _flatten_to_rgb(img: Image.Image) -> Image.Image:
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGB", rgba.size, (255, 255, 255))
+        bg.paste(rgba, mask=rgba.split()[-1])
+        return bg
+    return img.convert("RGB")
+
+
+def _encode_jpeg(img: Image.Image, quality: int = JPEG_Q) -> bytes:
+    out = BytesIO()
+    _flatten_to_rgb(img).save(out, "JPEG", quality=quality, optimize=True)
+    return out.getvalue()
 
 
 def store_uploaded_image(db: Session, file: UploadFile) -> Media:
-    """Valide/compresse une image uploadée et la stocke en base.
+    """Valide (JPG/PNG/WebP), optimise et stocke une image uploadée.
 
     Partagé par l'upload admin (produits) et les photos du chat (client/admin).
     L'appelant contrôle le commit (le `Media` est flushé, l'id est disponible).
+    Stockage fichier persistant si possible, repli blob en base sinon.
     """
-    data = file.file.read()
-    if not data:
+    raw = file.file.read()
+    if not raw:
         raise HTTPException(400, "Fichier vide")
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "Image trop lourde (max ~5 Mo) — réduis la photo")
-    content_type = file.content_type
+    if len(raw) > _max_bytes():
+        raise HTTPException(
+            413,
+            f"Image trop lourde (max {settings.max_upload_mb} Mo) — réduis la photo")
+
+    # Validation du format réel (les octets, pas le nom ni le content-type).
     try:
-        img = Image.open(BytesIO(data))
+        probe = Image.open(BytesIO(raw))
+        fmt = (probe.format or "").upper()
+    except Exception:
+        raise HTTPException(
+            415, "Format non pris en charge : utilisez une image JPG, PNG ou WebP")
+    if fmt not in ALLOWED_FORMATS:
+        raise HTTPException(
+            415, "Format non pris en charge : utilisez une image JPG, PNG ou WebP")
+    try:
+        Image.open(BytesIO(raw)).verify()
+        img = Image.open(BytesIO(raw))
         img = ImageOps.exif_transpose(img)
         img.thumbnail((MAX_W, MAX_W), Image.LANCZOS)
-        out = BytesIO()
-        if img.mode in ("RGBA", "P", "LA"):
-            bg = Image.new("RGB", img.size, (255, 255, 255))
-            bg.paste(img, mask=img.split()[-1])
-            img = bg
-        img.convert("RGB").save(out, "JPEG", quality=JPEG_Q, optimize=True)
-        if len(out.getvalue()) < len(data):
-            data = out.getvalue()
-            content_type = "image/jpeg"
+        processed = _encode_jpeg(img)
+    except HTTPException:
+        raise
     except Exception:
-        pass
-    media = Media(mimetype=content_type or "image/jpeg", data=data)
+        raise HTTPException(400, "Fichier image illisible ou corrompu")
+
+    media = Media(mimetype="image/jpeg", data=b"", storage_path=None)
     db.add(media)
+    db.flush()  # obtient l'id pour le chemin de stockage
+
+    root = _storage_root()
+    if root is not None:
+        try:
+            rel = f"{media.id}/original.jpg"
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(processed)
+            media.storage_path = rel
+            media.data = b""
+        except OSError:
+            media.storage_path = None
+            media.data = processed
+    else:
+        media.data = processed
     db.flush()
     return media
+
+
+def _variant_bytes(media: Media, source: bytes, width: int) -> bytes:
+    """Miniature (grand côté ≤ width) JPEG, mise en cache fichier si possible."""
+    cache = None
+    if media.storage_path:
+        cache = (Path(settings.media_storage_dir)
+                 / f"{media.id}/w{width}.jpg")
+        try:
+            if cache.is_file():
+                return cache.read_bytes()
+        except OSError:
+            cache = None
+    img = Image.open(BytesIO(source))
+    img = ImageOps.exif_transpose(img)
+    img.thumbnail((width, width), Image.LANCZOS)
+    data = _encode_jpeg(img, quality=82)
+    if cache is not None:
+        try:
+            cache.write_bytes(data)
+        except OSError:
+            pass
+    return data
 
 
 @router.post("/admin/uploads")
@@ -61,42 +237,69 @@ def upload_media(
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    """Reçoit une image (multipart), la stocke en base, renvoie son URL."""
+    """Reçoit une image (multipart), la stocke, renvoie son chemin canonique.
+
+    `url` est relative (`/api/media/{id}`) : les apps la résolvent contre
+    leur base API. `absolute_url` est fournie pour les consommateurs qui
+    veulent une URL complète immédiate.
+    """
     media = store_uploaded_image(db, file)
     db.commit()
     db.refresh(media)
-    base = str(request.base_url).rstrip("/")
-    return {"id": media.id, "url": f"{base}/api/media/{media.id}"}
+    rel = f"/api/media/{media.id}"
+    return {
+        "id": media.id,
+        "url": rel,
+        "thumbnail_url": f"{rel}?variant=thumb",
+        "absolute_url": absolutize_media_url(rel, request),
+    }
 
 
 @router.get("/media/{media_id}")
-def get_media(media_id: int, db: Session = Depends(get_db)):
-    """Sert l'image (utilisée par les API produits — publique)."""
+def get_media(media_id: int, variant: str | None = None,
+              db: Session = Depends(get_db)):
+    """Sert l'image (publique). `?variant=thumb|card` pour une miniature."""
     media = db.get(Media, media_id)
     if media is None:
         raise HTTPException(404, "Image introuvable")
+    source = _media_source_bytes(media)
+    if not source:
+        raise HTTPException(404, "Image introuvable")
+    immutable = bool(media.storage_path)
+    cache_headers = {
+        "Cache-Control": ("public, max-age=31536000, immutable" if immutable
+                          else "public, max-age=86400"),
+    }
+    if variant is not None:
+        width = VARIANT_WIDTHS.get(variant)
+        if width is None:
+            raise HTTPException(400, "Variante d'image inconnue")
+        try:
+            data = _variant_bytes(media, source, width)
+        except Exception:
+            raise HTTPException(404, "Image introuvable")
+        return Response(content=data, media_type="image/jpeg",
+                        headers=cache_headers)
     return Response(
-        content=media.data,
-        media_type=media.mimetype,
-        headers={"Cache-Control": "public, max-age=86400"},
+        content=source,
+        media_type=media.mimetype or "image/jpeg",
+        headers=cache_headers,
     )
 
-MIN_COMPRESS_AT = 1200 * 1024  # on ne touche que les blobs > 1,2 Mo (les petites restent)
+
+MIN_COMPRESS_AT = 1200 * 1024  # on ne touche que les images ≥1,2 Mo
 
 @router.post("/admin/compress-media")
 def compress_old_media(request: Request, db: Session = Depends(get_db),
                        _: User = Depends(require_admin)):
-    """Migration admin : re-compresse TOUTES les images déjà stockées en base
-    (≥1,2 Mo) à 1600 px / JPEG q85, en une passe. Idempotent."""
+    """Re-compresse les images volumineuses (fichier ou blob), en place."""
     medias = db.query(Media).all()
     done = skipped = 0
     before = after = 0
+    root = _storage_root()
     for m in medias:
-        if m.mimetype and "image" not in m.mimetype:
-            skipped += 1
-            continue
-        raw = m.data or b""
-        if len(raw) < MIN_COMPRESS_AT:
+        raw = _media_source_bytes(m)
+        if not raw or len(raw) < MIN_COMPRESS_AT:
             skipped += 1
             continue
         before += len(raw)
@@ -104,33 +307,35 @@ def compress_old_media(request: Request, db: Session = Depends(get_db),
             img = Image.open(BytesIO(raw))
             img = ImageOps.exif_transpose(img)
             img.thumbnail((MAX_W, MAX_W), Image.LANCZOS)
-            out = BytesIO()
-            img.convert("RGB").save(out, "JPEG", quality=JPEG_Q, optimize=True)
+            processed = _encode_jpeg(img)
         except Exception:
             skipped += 1
             continue
-        after += len(out.getvalue())
-        m.data = out.getvalue()
+        if len(processed) >= len(raw):
+            skipped += 1
+            continue
+        after += len(processed)
+        if m.storage_path and root is not None:
+            try:
+                target = root / m.storage_path
+                target.write_bytes(processed)
+                for width in VARIANT_WIDTHS.values():
+                    try:
+                        (target.parent / f"w{width}.jpg").unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            except OSError:
+                m.data = processed
+        else:
+            m.data = processed
         m.mimetype = "image/jpeg"
         done += 1
     db.commit()
     gain = (before - after) / 1048576
+    base = public_base_url(request)
     return {
         "done": done, "skipped": skipped,
         "avant": before // 1048576, "après": after // 1048576,
         "gain_Mo": round(gain, 1),
-        "revalidate": f"{str(request.base_url).rstrip('/')}/api/catalog/products?limit=1"
+        "revalidate": f"{base}/api/catalog/products?limit=1" if base else None,
     }
-
-
-@router.get("/media/{media_id}")
-def get_media(media_id: int, db: Session = Depends(get_db)):
-    """Sert l'image (utilisée par les API produits — publique)."""
-    media = db.get(Media, media_id)
-    if media is None:
-        raise HTTPException(404, "Image introuvable")
-    return Response(
-        content=media.data,
-        media_type=media.mimetype,
-        headers={"Cache-Control": "public, max-age=86400"},
-    )

@@ -183,8 +183,34 @@ def _migrate(db: Session) -> None:
             db.commit()
         except Exception:
             db.rollback()  # colonne déjà présente (base récente ou re-démarrage)
+    # Médias : stockage fichier persistant (storage_path) ajouté aux anciens
+    # blobs en base — les anciennes lignes gardent leurs octets en base.
+    try:
+        media_cols = {c["name"] for c in inspect(db.get_bind()).get_columns("media")}
+        if "storage_path" not in media_cols:
+            _add_column(db, "media", "storage_path", "VARCHAR(255)")
+    except Exception:
+        db.rollback()
 
     _migrate_stock(db, inspect(db.get_bind()))
+
+
+def _normalize_stored_media_urls(db: Session) -> None:
+    """Canonise les anciennes URLs d'images produits figées en base absolue
+    (http://host/api/media/{id}) en chemins relatifs `/api/media/{id}`.
+    Idempotent ; les URLs externes sont inchangées."""
+    import re
+    from .models import ProductImage
+    pattern = re.compile(r"/api/media/(\d+)")
+    for image in db.query(ProductImage).all():
+        if not image.url:
+            continue
+        m = pattern.search(image.url)
+        if m:
+            canonical = f"/api/media/{m.group(1)}"
+            if image.url != canonical:
+                image.url = canonical
+    db.flush()
 
 
 
@@ -329,6 +355,7 @@ def bootstrap() -> None:
         seed_payment_config(db)
         seed_robot_state(db)
         seed_chat_robot_config(db)
+        _normalize_stored_media_urls(db)
         backfill_order_tracking(db)
         backfill_subcategories(db)
         db.commit()

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/responsive.dart';
 import '../theme.dart';
 
 /// ROBOT INTELLIGENT DE STOCK — rubrique administrateur.
@@ -227,7 +228,9 @@ class _StockRobotScreenState extends State<StockRobotScreen>
           icon: const Icon(Icons.bolt), label: const Text('Lancer un cycle maintenant'))),
         const SizedBox(height: 16),
         GridView.count(
-          crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: AppResponsive.tileColumns(
+              MediaQuery.sizeOf(context).width - 32),
+          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.5,
           children: [
             _kpi('Produits surveillés', '${s['total_products_monitored'] ?? 0}', Icons.inventory_2_outlined),

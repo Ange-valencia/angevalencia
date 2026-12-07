@@ -54,7 +54,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(28),
-            child: Column(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Icon(Icons.directions_boat_filled,
@@ -108,6 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       : const Text('Se connecter'),
                 ),
               ],
+              ),
             ),
           ),
         ),

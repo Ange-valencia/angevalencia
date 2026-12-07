@@ -123,7 +123,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       ? ClipRRect(
                           borderRadius: BorderRadius.circular(8),
                           child: Image.network(
-                            p.images.first,
+                            p.thumbImages.isNotEmpty
+                                ? p.thumbImages.first
+                                : p.images.first,
                             width: 46,
                             height: 46,
                             fit: BoxFit.cover,

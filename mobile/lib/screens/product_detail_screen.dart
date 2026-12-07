@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/responsive.dart';
 import '../models.dart';
 import '../providers/cart_provider.dart';
 import '../providers/chat_provider.dart';
@@ -162,11 +163,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Détail du produit')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 100),
-        children: [
-          _gallery(product),
-          Padding(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 1024;
+          final details = Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,11 +271,42 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ],
             ),
-          ),
-        ],
+          );
+          final gallery = _gallery(product, height: wide ? 460 : 260);
+          if (wide) {
+            // Grand écran : galerie à gauche, détails défilants à droite.
+            return CenteredWidth(
+              maxWidth: 1240,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: SingleChildScrollView(child: gallery),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    flex: 4,
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 100),
+                      children: [details],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 100),
+            children: [gallery, details],
+          );
+        },
       ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
+        child: CenteredWidth(
+          maxWidth: 1240,
+          expandHeight: false,
+          child: Padding(
           padding: const EdgeInsets.all(12),
           child: FilledButton(
             onPressed: () {
@@ -316,6 +347,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               });
             },
             child: const Text('Ajouter au panier'),
+          ),
           ),
         ),
       ),
@@ -364,16 +396,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
   }
 
-  Widget _gallery(Product product) {
+  Widget _gallery(Product product, {double height = 260}) {
     if (product.images.isEmpty) {
       return Container(
-        height: 260,
+        height: height,
         color: AppColors.beigeDark.withValues(alpha: 0.4),
         child: const Icon(Icons.image_outlined, size: 72, color: AppColors.textMuted),
       );
     }
     return SizedBox(
-      height: 260,
+      height: height,
       child: PageView.builder(
         itemCount: product.images.length,
         itemBuilder: (context, index) => Image.network(

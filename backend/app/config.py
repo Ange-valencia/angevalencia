@@ -43,5 +43,14 @@ class Settings(BaseSettings):
     # Code à usage unique, courte durée de vie, transmis via le fragment d'URL.
     handoff_ttl_seconds: int = 60
 
+    # Images (produits + chat) : stockage fichier persistant + limites.
+    # En production le volume /data est monté depuis l'hôte (persistant) ;
+    # si le dossier n'est pas accessible, repli automatique en base.
+    media_storage_dir: str = "/data/media"
+    max_upload_mb: int = 15  # taille maximale du fichier source accepté
+    # Base publique explicite (ex. https://2-29-14-242.sslip.io). Vide =
+    # déduite par requête (X-Forwarded-Proto/Host de Caddy, sinon Host).
+    public_base_url: str = ""
+
 
 settings = Settings()

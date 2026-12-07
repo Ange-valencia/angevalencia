@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/catalog_seed.dart';
+import '../core/responsive.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/product_card.dart';
@@ -747,21 +748,27 @@ class _PopularGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = all.toList();
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 0.62,
-      children: shown
-          .map((p) => ProductCard(
-                product: p,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ProductDetailScreen(product: p))),
-              ))
-          .toList(),
+    return CenteredWidth(
+      maxWidth: 1240,
+      child: LayoutBuilder(
+        builder: (context, constraints) => GridView.count(
+          crossAxisCount:
+              AppResponsive.productColumns(constraints.maxWidth - 32),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.62,
+          children: shown
+              .map((p) => ProductCard(
+                    product: p,
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => ProductDetailScreen(product: p))),
+                  ))
+              .toList(),
+        ),
+      ),
     );
   }
 }

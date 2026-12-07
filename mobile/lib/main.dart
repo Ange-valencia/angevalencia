@@ -16,6 +16,7 @@ import 'core/navigation.dart';
 import 'core/notifications/notification_permission_gate.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/remote_config.dart';
+import 'core/responsive.dart';
 import 'core/remote_shell.dart';
 import 'core/web_back_bridge.dart';
 import 'screens/auth_screen.dart';
@@ -68,6 +69,15 @@ class AngeValenciaApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         navigatorKey: appNavigatorKey,
         theme: buildAngeValenciaTheme(),
+        // Grands écrans (tablette/ordinateur) : contenu centré et borné,
+        // fond beige sur les marges. Sans effet sur téléphone (< 1240 px).
+        builder: (context, child) => ColoredBox(
+          color: AppColors.beige,
+          child: CenteredWidth(
+            maxWidth: 1240,
+            child: child ?? const SizedBox(),
+          ),
+        ),
         home: Consumer<AuthProvider>(
           builder:
               (context, auth, _) => NotificationPermissionGate(

@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/responsive.dart';
 import '../theme.dart';
 import '../models.dart';
 
@@ -25,7 +26,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final List<TextEditingController> _imageCtrls;
   late final List<TextEditingController> _sizeCtrls;
   late final List<TextEditingController> _colorCtrls;
-  late final List<bool> _uploading;
+
+  /// Emplacements d'images identifiés par une clé stable (les indices
+  /// glissent lors d'une suppression pendant un envoi : jamais d'écriture
+  /// dans le mauvais slot). Aucune troncature des images existantes.
+  static const int _maxSlotImages = 10;
+  static const Set<String> _allowedExts = {'jpg', 'jpeg', 'png', 'webp'};
+  final List<int> _slotKeys = [];
+  final Set<int> _uploadingKeys = {};
+  final Map<int, Uint8List> _localPreviews = {};
+  int _nextSlotKey = 0;
 
   late int? _categoryId;
   late String? _subcategory;
@@ -52,11 +62,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         TextEditingController(text: p != null ? p.priceXof.toString() : '');
     _deliveryCtrl =
         TextEditingController(text: p?.deliveryDelayText ?? '3 jours');
-    _imageCtrls = (p?.images ?? const [''])
-        .map((u) => TextEditingController(text: u))
-        .toList();
-    if (_imageCtrls.length > 5) _imageCtrls.removeRange(5, _imageCtrls.length);
-    _uploading = List.generate(_imageCtrls.length, (_) => false);
+    final initialUrls =
+        (p != null && p.images.isNotEmpty) ? p.images : const [''];
+    _imageCtrls = [];
+    for (final u in initialUrls) {
+      _imageCtrls.add(TextEditingController(text: u));
+      _slotKeys.add(_nextSlotKey++);
+    }
     _sizeCtrls = ((p != null && p.sizes.isNotEmpty) ? p.sizes : const ['M', 'L', 'XL'])
         .take(6)
         .map((s) => TextEditingController(text: s))
@@ -112,29 +124,101 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         _flashEnds = DateTime(date.year, date.month, date.day, 23, 59, 59));
   }
 
-  Future<void> _pickImage(int index) async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 82,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _uploading[index] = true);
+  Future<void> _pickImage(int key) async {
     final api = context.read<ApiClient>();
+    XFile? picked;
     try {
-      final bytes = await picked.readAsBytes();
+      picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 82,
+      );
+    } catch (e) {
+      if (mounted) _snack('Sélection d\'image impossible : $e');
+      return;
+    }
+    if (picked == null || !mounted) return;
+
+    // Validation format locale (le serveur tranche définitivement).
+    final rawName = picked.name.split(RegExp(r'[/\\]')).last.trim();
+    final ext = rawName.contains('.')
+        ? rawName.split('.').last.toLowerCase()
+        : '';
+    final mime = (picked.mimeType ?? '').toLowerCase();
+    final extOk = ext.isEmpty || _allowedExts.contains(ext);
+    final mimeOk = mime.isEmpty || mime.startsWith('image/jpeg') ||
+        mime.startsWith('image/png') || mime.startsWith('image/webp');
+    if (!extOk || !mimeOk) {
+      _snack('Format non pris en charge : utilisez une image JPG, PNG ou WebP');
+      return;
+    }
+
+    Uint8List bytes;
+    try {
+      bytes = await picked.readAsBytes();
+    } catch (e) {
+      if (mounted) _snack('Lecture de l\'image impossible : $e');
+      return;
+    }
+    if (!mounted) return;
+    if (bytes.length > 15 * 1024 * 1024) {
+      _snack('Image trop lourde (max 15 Mo) — réduis la photo');
+      return;
+    }
+
+    // Aperçu local immédiat, avant même la fin de l'envoi.
+    setState(() {
+      _uploadingKeys.add(key);
+      _localPreviews[key] = bytes;
+    });
+
+    final safeExt = _allowedExts.contains(ext)
+        ? ext
+        : (mime == 'image/png'
+            ? 'png'
+            : mime == 'image/webp'
+                ? 'webp'
+                : 'jpg');
+    final filename = rawName.isEmpty
+        ? 'produit_${DateTime.now().millisecondsSinceEpoch}.$safeExt'
+        : (ext.isEmpty
+            ? '$rawName.$safeExt'
+            : rawName.replaceAll(RegExp(r'\s+'), '_'));
+    final contentType = mime.isNotEmpty &&
+            (mime.startsWith('image/'))
+        ? mime
+        : switch (safeExt) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            _ => 'image/jpeg',
+          };
+
+    try {
       final res = await api.uploadImage(bytes,
-          filename: 'produit_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      _imageCtrls[index].text = res['url'] as String;
+          filename: filename, contentType: contentType);
+      final index = _slotKeys.indexOf(key);
+      final url = (res['url'] ??
+              (res['id'] != null ? '/api/media/${res['id']}' : null))
+          ?.toString();
+      if (index >= 0 && url != null && url.isNotEmpty && mounted) {
+        // Forme canonique stockée : relative /api/media/{id}.
+        _imageCtrls[index].text = ApiClient.canonicalMediaPath(url) ?? url;
+      } else if (mounted) {
+        _snack('Envoi terminé sans URL d\'image : recommencez');
+      }
     } catch (e) {
       if (mounted) _snack('Échec de l’envoi : $e');
     } finally {
-      if (mounted) setState(() => _uploading[index] = false);
+      if (mounted) setState(() => _uploadingKeys.remove(key));
     }
   }
 
   Future<void> _save() async {
+    if (_uploadingKeys.isNotEmpty) {
+      _snack('Attends la fin de l\'envoi des images avant d\'enregistrer');
+      return;
+    }
     final name = _nameCtrl.text.trim();
     final priceText = _priceCtrl.text.replaceAll(' ', '').replaceAll(',', '.');
     final price = int.tryParse(priceText);
@@ -154,7 +238,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _snack('Offre flash : choisis la réduction % et une date de fin');
       return;
     }
-    final images = _imageCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
+    final images = <String>[];
+    for (final c in _imageCtrls) {
+      final trimmed = c.text.trim();
+      if (trimmed.isEmpty) continue;
+      final canonical = ApiClient.canonicalMediaPath(trimmed) ?? trimmed;
+      if (!images.contains(canonical)) images.add(canonical);
+    }
     final sizes = _sizeCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
     final colors = _colorCtrls.map((c) => c.text.trim()).where((s) => s.isNotEmpty).toList();
 
@@ -216,10 +306,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         title: Text(widget.product == null ? 'Nouveau produit' : 'Modifier le produit'),
       ),
       bottomNavigationBar: SafeArea(
-        child: Padding(
+        child: CenteredWidth(
+          maxWidth: 880,
+          expandHeight: false,
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: FilledButton(
-            onPressed: _loading ? null : _save,
+            onPressed:
+                (_loading || _uploadingKeys.isNotEmpty) ? null : _save,
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16)),
             child: _loading
@@ -230,9 +324,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                         strokeWidth: 2, color: Colors.white))
                 : Text(widget.product == null ? 'Créer le produit' : 'Enregistrer'),
           ),
+          ),
         ),
       ),
-      body: ListView(
+      body: CenteredWidth(
+        maxWidth: 880,
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           TextField(
@@ -413,37 +510,50 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           ..._imageCtrls.asMap().entries.map((e) {
             final index = e.key;
             final ctrl = e.value;
+            final key = _slotKeys[index];
+            final uploading = _uploadingKeys.contains(key);
+            final localBytes = _localPreviews[key];
             final url = ctrl.text.trim();
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(
                 children: [
                   GestureDetector(
-                    onTap: _uploading[index]
-                        ? null
-                        : () => _pickImage(index),
+                    onTap: uploading ? null : () => _pickImage(key),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         width: 52,
                         height: 52,
                         color: Colors.black12,
-                        child: url.isNotEmpty
-                            ? Image.network(
-                                url,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(Icons.broken_image_outlined,
-                                        color: Colors.grey),
-                              )
-                            : (_uploading[index]
-                                ? const Padding(
-                                    padding: EdgeInsets.all(15),
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
+                        child: localBytes != null
+                            ? Image.memory(localBytes, fit: BoxFit.cover)
+                            : url.isNotEmpty
+                                ? Image.network(
+                                    ApiClient.resolveMediaUrl(
+                                        url, ApiClient.baseUrl),
+                                    fit: BoxFit.cover,
+                                    loadingBuilder: (_, child, progress) =>
+                                        progress == null
+                                            ? child
+                                            : const Padding(
+                                                padding: EdgeInsets.all(15),
+                                                child:
+                                                    CircularProgressIndicator(
+                                                        strokeWidth: 2),
+                                              ),
+                                    errorBuilder: (_, __, ___) =>
+                                        const Icon(Icons.broken_image_outlined,
+                                            color: Colors.grey),
                                   )
-                                : const Icon(Icons.add_a_photo_outlined,
-                                    color: Colors.grey)),
+                                : (uploading
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(15),
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.add_a_photo_outlined,
+                                        color: Colors.grey)),
                       ),
                     ),
                   ),
@@ -451,7 +561,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   Expanded(
                     child: TextField(
                       controller: ctrl,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        // Édition manuelle : l'aperçu local ne correspond
+                        // plus au texte, on revient à l'aperçu réseau.
+                        _localPreviews.remove(key);
+                        setState(() {});
+                      },
                       decoration: InputDecoration(
                         labelText: 'Image ${index + 1}',
                         hintText: 'https://…',
@@ -461,10 +576,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   ),
                   IconButton(
                     tooltip: 'Choisir dans la galerie',
-                    onPressed: _uploading[index]
-                        ? null
-                        : () => _pickImage(index),
-                    icon: _uploading[index]
+                    onPressed: uploading ? null : () => _pickImage(key),
+                    icon: uploading
                         ? const SizedBox(
                             width: 20,
                             height: 20,
@@ -476,10 +589,15 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     IconButton(
                       icon: const Icon(Icons.remove_circle_outline,
                           color: Colors.red),
-                      onPressed: () => setState(() {
-                        _uploading.removeAt(index);
-                        _imageCtrls.removeAt(index);
-                      }),
+                      onPressed: uploading
+                          ? null
+                          : () => setState(() {
+                                ctrl.dispose();
+                                _imageCtrls.removeAt(index);
+                                _slotKeys.removeAt(index);
+                                _uploadingKeys.remove(key);
+                                _localPreviews.remove(key);
+                              }),
                     ),
                 ],
               ),
@@ -488,11 +606,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: _imageCtrls.length >= 5
+              onPressed: _imageCtrls.length >= _maxSlotImages
                   ? null
                   : () => setState(() {
                         _imageCtrls.add(TextEditingController());
-                        _uploading.add(false);
+                        _slotKeys.add(_nextSlotKey++);
                       }),
               icon: const Icon(Icons.add),
               label: const Text('Ajouter une image'),
@@ -567,6 +685,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

@@ -13,6 +13,7 @@ import 'core/navigation.dart';
 import 'core/notifications/notification_permission_gate.dart';
 import 'core/notifications/notification_service.dart';
 import 'core/remote_config.dart';
+import 'core/responsive.dart';
 import 'core/remote_shell.dart';
 import 'core/web_back_bridge.dart';
 import 'providers/admin_auth.dart';
@@ -192,6 +193,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     try {
       final XFile? file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
         imageQuality: 90,
       );
       return file == null ? <String>[] : <String>[file.path];
@@ -264,6 +267,15 @@ class AngeValenciaAdminApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       navigatorKey: appNavigatorKey,
       theme: buildAngeValenciaTheme(),
+      // Grands écrans (tablette/ordinateur) : contenu centré et borné,
+      // fond beige sur les marges. Sans effet sur téléphone (< 1280 px).
+      builder: (context, child) => ColoredBox(
+        color: AppColors.beige,
+        child: CenteredWidth(
+          maxWidth: 1280,
+          child: child ?? const SizedBox(),
+        ),
+      ),
       home: Consumer<AdminAuth>(
         builder:
             (context, auth, _) => NotificationPermissionGate(

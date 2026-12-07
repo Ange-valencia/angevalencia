@@ -11,7 +11,7 @@ populaires (flash_only / popular_only) gardent leur ordre actuel (id décroissan
 from datetime import datetime, timezone
 from random import Random
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from ..database import get_db
 from ..models import Category, Product, Review
 from ..schemas import CategoryOut, ProductOut
 from ..subcategories import subcategories_of
+from .uploads import product_out_with_media
 
 router = APIRouter()
 
@@ -76,7 +77,8 @@ def list_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/products", response_model=list[ProductOut])
-def list_products(category_id: int | None = None, subcategory: str | None = None,
+def list_products(request: Request, category_id: int | None = None,
+                  subcategory: str | None = None,
                   q: str | None = None,
                   min_price: int | None = None, max_price: int | None = None,
                   flash_only: bool = False, popular_only: bool = False,
@@ -105,13 +107,14 @@ def list_products(category_id: int | None = None, subcategory: str | None = None
     else:
         products = query.order_by(Product.id.desc()).limit(limit).offset(offset).all()
     _attach_review_stats(db, products)
-    return [ProductOut.model_validate(p) for p in products]
+    return [product_out_with_media(p, request) for p in products]
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)
-def product_detail(product_id: int, user=Depends(_active), db: Session = Depends(get_db)):
+def product_detail(product_id: int, request: Request, user=Depends(_active),
+                   db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(404, "Produit introuvable")
     _attach_review_stats(db, [product])
-    return ProductOut.model_validate(product)
+    return product_out_with_media(product, request)

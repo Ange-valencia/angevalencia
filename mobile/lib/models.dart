@@ -1,3 +1,5 @@
+import 'core/api_client.dart';
+
 class User {
   final int id;
   final String fullName;
@@ -99,6 +101,9 @@ class Product {
   final int? promoPriceXof;
   final bool isPopular;
   final List<String> images;
+
+  /// Miniatures alignées sur [images] (thumbnail_url du serveur si présente).
+  final List<String> thumbImages;
   final List<ProductSize> sizes;
   final List<ProductColor> colors;
   final double? averageRating;
@@ -118,6 +123,7 @@ class Product {
     this.isPopular = false,
     this.promoPriceXof,
     this.images = const [],
+    this.thumbImages = const [],
     this.sizes = const [],
     this.colors = const [],
     this.averageRating,
@@ -137,7 +143,23 @@ class Product {
   bool get isFlashActive =>
       isFlashOffer && flashDiscountPct != null && flashEndsAt != null && flashEndsAt!.isAfter(DateTime.now());
 
-  factory Product.fromJson(Map<String, dynamic> json) => Product(
+  factory Product.fromJson(Map<String, dynamic> json) {
+    // Images : tolère [{url, thumbnail_url}], [String] (ancien format) et
+    // URLs relatives/anciennes absolues — toujours résolues en absolu.
+    final imageList = <String>[];
+    final thumbList = <String>[];
+    for (final i in (json['images'] ?? []) as List) {
+      final rawUrl = i is Map ? (i['url'] ?? '').toString() : i.toString();
+      final url = ApiClient.resolveMediaUrl(rawUrl, ApiClient.baseUrl);
+      if (url.isEmpty) continue;
+      imageList.add(url);
+      final rawThumb = i is Map ? (i['thumbnail_url'] ?? '').toString() : '';
+      final thumb = rawThumb.isEmpty
+          ? url
+          : ApiClient.resolveMediaUrl(rawThumb, ApiClient.baseUrl);
+      thumbList.add(thumb.isEmpty ? url : thumb);
+    }
+    return Product(
         id: json['id'],
         categoryId: json['category_id'],
         subcategory: json['subcategory'],
@@ -150,14 +172,16 @@ class Product {
         flashEndsAt: json['flash_ends_at'] != null ? DateTime.tryParse(json['flash_ends_at']) : null,
         promoPriceXof: json['promo_price_xof'],
         isPopular: json['is_popular'] ?? false,
-        images: ((json['images'] ?? []) as List).map((i) => i['url'] as String).toList(),
+        images: imageList,
+        thumbImages: thumbList,
         sizes: ((json['sizes'] ?? []) as List).map((s) => ProductSize.fromJson(s)).toList(),
         colors: ((json['colors'] ?? []) as List).map((c) => ProductColor.fromJson(c)).toList(),
         averageRating: json['average_rating'] != null
             ? (json['average_rating'] as num).toDouble()
             : null,
         reviewCount: json['review_count'] ?? 0,
-      );
+    );
+  }
 }
 
 class ProductReview {

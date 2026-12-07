@@ -24,7 +24,7 @@ from ..core.dependencies import require_admin, require_client
 from ..database import get_db
 from ..models import (CONVERSATION_MODES, ChatMessage, ChatRobotConfig,
                       Conversation, Media, Notification, Order, Product, User)
-from .uploads import store_uploaded_image
+from .uploads import public_base_url, store_uploaded_image
 
 router = APIRouter()        # client, monté sur /api/chat
 admin_router = APIRouter()  # admin, monté sur /api/admin/chat
@@ -80,7 +80,7 @@ class DraftApproveIn(BaseModel):
 
 # ------------------------------------------------------------------ helpers
 def _base(request: Request) -> str:
-    return str(request.base_url).rstrip("/")
+    return public_base_url(request) or str(request.base_url).rstrip("/")
 
 
 def _sender_name(msg: ChatMessage) -> str:
@@ -512,7 +512,8 @@ def upload_chat_photo(request: Request, file: UploadFile,
     media = store_uploaded_image(db, file)
     db.commit()
     db.refresh(media)
-    return {"id": media.id, "url": f"{_base(request)}/api/media/{media.id}"}
+    return {"id": media.id, "url": f"/api/media/{media.id}",
+            "absolute_url": f"{_base(request)}/api/media/{media.id}"}
 
 
 # ================================================================== ADMIN
@@ -850,7 +851,8 @@ def admin_upload_chat_photo(request: Request, file: UploadFile,
     media = store_uploaded_image(db, file)
     db.commit()
     db.refresh(media)
-    return {"id": media.id, "url": f"{_base(request)}/api/media/{media.id}"}
+    return {"id": media.id, "url": f"/api/media/{media.id}",
+            "absolute_url": f"{_base(request)}/api/media/{media.id}"}
 
 
 @admin_router.get("/robot-config")

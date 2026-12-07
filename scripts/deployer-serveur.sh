@@ -32,8 +32,10 @@ while [ $# -gt 0 ]; do
 done
 
 BACKEND_FILES=(
+  app/api/admin.py
   app/api/app_config.py
   app/api/auth.py
+  app/api/catalog.py
   app/api/chat.py
   app/api/uploads.py
   app/bootstrap.py

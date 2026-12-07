@@ -141,6 +141,10 @@ class ProductImageOut(BaseModel):
     id: int
     url: str
     position: int
+    # Médias servis par l'API (/api/media/{id}) : reconstruits à la
+    # sérialisation (URL absolue https + miniature). None pour les URLs externes.
+    media_id: int | None = None
+    thumbnail_url: str | None = None
 
     model_config = {"from_attributes": True}
 

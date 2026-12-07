@@ -4,7 +4,7 @@ Protégé par require_admin : aucun client ne peut y accéder.
 """
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from ..core.dependencies import require_admin
@@ -22,6 +22,7 @@ from ..schemas import (AdminLoginIn, AdminOrderOut, AdminPasswordChangeIn,
 from ..shipping import PARTNER_COMPANY_NAMES, normalize_pickup_code
 from ..subcategories import subcategories_of
 from ..tracking import TRACKING_STEPS, set_tracking_status
+from .uploads import normalize_stored_image_url, product_out_with_media
 from ..robot import stock as stock_engine
 from ..robot.stock import InsufficientStock, StockError
 
@@ -193,20 +194,36 @@ def delete_category(category_id: int, db: Session = Depends(get_db),
     db.commit()
 
 
+def _normalized_images(images: list[str]) -> list[str]:
+    """URLs canoniques à stocker : relatives `/api/media/{id}` pour nos médias
+    (quel que soit le scheme/host reçu), dédupliquées dans l'ordre."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for url in images or []:
+        normalized = normalize_stored_image_url(url)
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            result.append(normalized)
+    return result
+
+
 # ---------------------------------------------------------------- produits
 @router.get("/products", response_model=list[ProductOut])
-def list_products(category_id: int | None = None, subcategory: str | None = None,
+def list_products(request: Request, category_id: int | None = None,
+                  subcategory: str | None = None,
                   db: Session = Depends(get_db), _: User = Depends(require_admin)):
     query = db.query(Product).filter(Product.is_active == True)  # noqa: E712
     if category_id:
         query = query.filter(Product.category_id == category_id)
     if subcategory:
         query = query.filter(Product.subcategory == subcategory)
-    return [ProductOut.model_validate(p) for p in query.order_by(Product.id.desc()).all()]
+    return [product_out_with_media(p, request)
+            for p in query.order_by(Product.id.desc()).all()]
 
 
 @router.post("/products", response_model=ProductOut)
-def create_product(data: ProductIn, db: Session = Depends(get_db),
+def create_product(data: ProductIn, request: Request,
+                   db: Session = Depends(get_db),
                    admin: User = Depends(require_admin)):
     if data.category_id and db.get(Category, data.category_id) is None:
         raise HTTPException(400, "Catégorie inconnue")
@@ -233,7 +250,7 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
     db.add(product)
     db.flush()
 
-    for position, url in enumerate(data.images):
+    for position, url in enumerate(_normalized_images(data.images)):
         db.add(ProductImage(product_id=product.id, url=url, position=position))
     for position, label in enumerate(data.sizes):
         db.add(ProductSize(product_id=product.id, size_label=label, position=position))
@@ -245,11 +262,12 @@ def create_product(data: ProductIn, db: Session = Depends(get_db),
 
     db.commit()
     db.refresh(product)
-    return ProductOut.model_validate(product)
+    return product_out_with_media(product, request)
 
 
 @router.put("/products/{product_id}", response_model=ProductOut)
-def update_product(product_id: int, data: ProductIn, db: Session = Depends(get_db),
+def update_product(product_id: int, data: ProductIn, request: Request,
+                   db: Session = Depends(get_db),
                    _: User = Depends(require_admin)):
     product = db.get(Product, product_id)
     if product is None:
@@ -279,7 +297,7 @@ def update_product(product_id: int, data: ProductIn, db: Session = Depends(get_d
     # (product_id, size_label) échouerait si l'insertion partait avant la
     # suppression dans la même transaction.
     db.flush()
-    for position, url in enumerate(data.images):
+    for position, url in enumerate(_normalized_images(data.images)):
         db.add(ProductImage(product_id=product.id, url=url, position=position))
     for position, label in enumerate(data.sizes):
         db.add(ProductSize(product_id=product.id, size_label=label, position=position))
@@ -288,7 +306,7 @@ def update_product(product_id: int, data: ProductIn, db: Session = Depends(get_d
 
     db.commit()
     db.refresh(product)
-    return ProductOut.model_validate(product)
+    return product_out_with_media(product, request)
 
 
 @router.delete("/products/{product_id}", status_code=204)

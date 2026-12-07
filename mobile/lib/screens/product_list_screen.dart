@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
 import '../core/catalog_seed.dart';
+import '../core/responsive.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/product_card.dart';
@@ -161,12 +162,16 @@ class _ProductListScreenState extends State<ProductListScreen> {
     // Scroll infini - tous les produits actifs s'affichent en défilant
     return RefreshIndicator(
       onRefresh: _refreshInBackground,
-      child: GridView.builder(
+      child: CenteredWidth(
+        maxWidth: 1240,
+        child: LayoutBuilder(
+          builder: (context, constraints) => GridView.builder(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount:
+              AppResponsive.productColumns(constraints.maxWidth - 32),
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           childAspectRatio: 0.62,
@@ -180,6 +185,8 @@ class _ProductListScreenState extends State<ProductListScreen> {
                 builder: (_) => ProductDetailScreen(product: p))),
           );
         },
+          ),
+        ),
       ),
     );
   }

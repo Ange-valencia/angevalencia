@@ -394,12 +394,20 @@ class Notification(Base, TimestampMixin):
 
 # ---------------------------------------------------------------- médias
 class Media(Base, TimestampMixin):
-    """Image uploadée par l'admin, stockée en base (FS Vercel éphémère)."""
+    """Image uploadée (produit ou chat).
+
+    Stockage principal : fichier persistant sous `media_storage_dir`
+    (`storage_path` relatif, ex. « 42/original.jpg ») — les octets ne sont
+    PAS gardés en base pour les nouveaux médias (`data = b""`).
+    Anciennes lignes héritées : `storage_path` NULL et octets encore en
+    base (`data`) — elles restent servies telles quelles (compatibilité).
+    """
     __tablename__ = "media"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     mimetype: Mapped[str] = mapped_column(String(60), default="image/jpeg")
-    data: Mapped[bytes] = mapped_column(LargeBinary)
+    data: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
+    storage_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 # ---------------------------------------------------------------- chat / assistance

@@ -36,6 +36,40 @@ class ApiClient {
   Uri _uri(String path, [Map<String, dynamic>? query]) =>
       Uri.parse('$baseUrl/api$path').replace(queryParameters: query);
 
+  /// Résout une URL d'image en URL absolue chargeable depuis cette app.
+  ///
+  /// - `/api/media/{id}` (relatif, forme canonique du serveur) → base API + chemin ;
+  /// - ancienne URL absolue `/api/media/{id}` quel que soit scheme/hôte/port
+  ///   (ex. `http://hôte-interne/api/media/12` figée en base) → reconstruite
+  ///   sur la base API courante (https public) ;
+  /// - toute autre URL absolue (externe) → inchangée.
+  static String resolveMediaUrl(String url, String base) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return trimmed;
+    final match = RegExp(r'/api/media/\d+').firstMatch(uri.path);
+    if (match != null) {
+      final path = match.group(0)!;
+      final query = uri.query.isEmpty ? '' : '?${uri.query}';
+      return '$base$path$query';
+    }
+    if (uri.hasScheme) return trimmed;
+    if (trimmed.startsWith('/')) return '$base$trimmed';
+    return trimmed;
+  }
+
+  String resolveUrl(String url) => resolveMediaUrl(url, baseUrl);
+
+  /// Forme canonique à stocker côté serveur pour un média de l'API :
+  /// `/api/media/{id}` (sans variante), ou null si l'URL n'est pas un média interne.
+  static String? canonicalMediaPath(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return null;
+    final match = RegExp(r'/api/media/(\d+)').firstMatch(uri.path);
+    return match == null ? null : '/api/media/${match.group(1)}';
+  }
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (_token != null) 'Authorization': 'Bearer $_token',
@@ -70,17 +104,24 @@ class ApiClient {
       String contentType = 'image/jpeg'}) async {
     final uri = Uri.parse('$baseUrl/api/admin/uploads');
     final request = http.MultipartRequest('POST', uri)
-      ..headers['Authorization'] = 'Bearer $_token'
       ..files.add(http.MultipartFile.fromBytes(
         'file',
         bytes,
         filename: filename,
         contentType: MediaType.parse(contentType),
       ));
-    final streamed = await request.send();
+    if (token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $_token';
+    }
+    final streamed = await _client.send(request);
     final res = await http.Response.fromStream(streamed);
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      return (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
+      final decoded =
+          _tryDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map) {
+        return decoded.cast<String, dynamic>();
+      }
+      throw ApiException('Réponse du serveur illisible', statusCode: res.statusCode);
     }
     final body = _tryDecode(utf8.decode(res.bodyBytes));
     final message = body is Map && body['detail'] != null

@@ -107,7 +107,9 @@ class ProductCard extends StatelessWidget {
         children: [
           if (product.images.isNotEmpty)
             CachedNetworkImage(
-              imageUrl: product.images.first,
+              imageUrl: product.thumbImages.isNotEmpty
+                  ? product.thumbImages.first
+                  : product.images.first,
               fit: BoxFit.cover,
               memCacheWidth: 280,
               maxWidthDiskCache: 560,

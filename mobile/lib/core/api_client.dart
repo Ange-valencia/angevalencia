@@ -36,6 +36,26 @@ class ApiClient {
   Uri _uri(String path, [Map<String, dynamic>? query]) =>
       Uri.parse('$baseUrl/api$path').replace(queryParameters: query);
 
+  /// Résout une URL d'image en URL absolue chargeable depuis cette app :
+  /// `/api/media/{id}` (relatif ou ancienne absolue quel que soit le
+  /// scheme/hôte figé) est reconstruite sur la base API courante ;
+  /// toute autre URL absolue (externe) est inchangée.
+  static String resolveMediaUrl(String url, String base) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return trimmed;
+    final match = RegExp(r'/api/media/\d+').firstMatch(uri.path);
+    if (match != null) {
+      final path = match.group(0)!;
+      final query = uri.query.isEmpty ? '' : '?${uri.query}';
+      return '$base$path$query';
+    }
+    if (uri.hasScheme) return trimmed;
+    if (trimmed.startsWith('/')) return '$base$trimmed';
+    return trimmed;
+  }
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (_token != null) 'Authorization': 'Bearer $_token',
