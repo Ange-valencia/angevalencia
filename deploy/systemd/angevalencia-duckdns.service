@@ -1,0 +1,9 @@
+[Unit]
+Description=AngeValencia - synchronisation DNS DuckDNS
+Documentation=file:///srv/angevalencia/docs/WEB-DUCKDNS.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/angevalencia-duckdns-sync

@@ -1,0 +1,86 @@
+# Blocs à ajouter à /srv/angevalencia/Caddyfile quand les noms DuckDNS
+# résolvent vers le serveur (voir docs/WEB-DUCKDNS.md). Identiques aux blocs
+# sslip.io actifs, seuls les noms d'hôtes changent.
+
+angevalencia-client.duckdns.org {
+	log {
+		output stderr
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy angevalencia-api:8000 {
+			flush_interval -1
+			transport http {
+				keepalive 55s
+			}
+		}
+	}
+
+	handle /health {
+		reverse_proxy angevalencia-api:8000
+	}
+
+	handle /media/* {
+		reverse_proxy angevalencia-api:8000
+	}
+
+	handle {
+		root * /srv/angevalencia/dist/sites/client
+		try_files {path} /index.html
+		file_server
+		header Cache-Control no-cache
+	}
+}
+
+angevalencia-admin.duckdns.org {
+	log {
+		output stderr
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy angevalencia-api:8000 {
+			flush_interval -1
+			transport http {
+				keepalive 55s
+			}
+		}
+	}
+
+	handle /health {
+		reverse_proxy angevalencia-api:8000
+	}
+
+	handle /media/* {
+		reverse_proxy angevalencia-api:8000
+	}
+
+	handle {
+		root * /srv/angevalencia/dist/sites/admin
+		try_files {path} /index.html
+		file_server
+		header Cache-Control no-cache
+	}
+}
