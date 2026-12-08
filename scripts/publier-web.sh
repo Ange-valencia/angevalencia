@@ -192,5 +192,11 @@ fi
 CONFIG_JSON="$(merge_config_json "$APP" "$MODE")"
 update_config "$CONFIG_JSON"
 
+# Les adresses permanentes (dist/sites/<app>) suivent la même publication.
+# PERMANENT_SITES=0 pour ne pas les republier.
+if [ "${PERMANENT_SITES:-1}" = "1" ]; then
+  "$(dirname "$0")/publier-web-permanent.sh" --app "$APP"
+fi
+
 log "Publication web terminée : release $RELEASE"
 log "Config active : https://${PUBLIC_HOST}/api/app-config"
