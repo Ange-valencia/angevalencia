@@ -54,7 +54,8 @@ Map<String, dynamic> _conversationJson() => {
 class _FakeApiClient extends ApiClient {
   @override
   Future<dynamic> get(String path,
-      {Map<String, dynamic>? query, bool auth = true}) async {
+      {Map<String, dynamic>? query, bool auth = true,
+      bool noCache = false, Duration? timeout}) async {
     switch (path) {
       case '/admin/chat/conversations':
         return {

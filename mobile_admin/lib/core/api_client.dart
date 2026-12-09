@@ -75,9 +75,26 @@ class ApiClient {
         if (_token != null) 'Authorization': 'Bearer $_token',
       };
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query, bool auth = true}) async {
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? query,
+    bool auth = true,
+    bool noCache = false,
+    Duration? timeout,
+  }) async {
     final headers = auth ? _headers : {'Content-Type': 'application/json'};
-    final res = await _client.get(_uri(path, query), headers: headers);
+    // Paramètre anti-cache : garantit une réponse fraîche du navigateur /
+    // WebView lors des rechargements automatiques (les endpoints de données
+    // ne doivent jamais afficher un état périmé).
+    final effectiveQuery = noCache
+        ? {
+            ...?query,
+            '_ts': DateTime.now().millisecondsSinceEpoch.toString(),
+          }
+        : query;
+    final request =
+        _client.get(_uri(path, effectiveQuery), headers: headers);
+    final res = await (timeout == null ? request : request.timeout(timeout));
     return _decode(res);
   }
 

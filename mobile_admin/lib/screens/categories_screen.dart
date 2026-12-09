@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../models.dart';
 
 const _iconChoices = [
@@ -46,8 +49,11 @@ class CategoriesScreen extends StatefulWidget {
   State<CategoriesScreen> createState() => _CategoriesScreenState();
 }
 
-class _CategoriesScreenState extends State<CategoriesScreen> {
+class _CategoriesScreenState extends State<CategoriesScreen>
+    with AutoRefresh<CategoriesScreen> {
   late Future<List<Category>> _future;
+  String? _fingerprint;
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -55,12 +61,39 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     _future = _load();
   }
 
-  Future<List<Category>> _load() async {
-    final res = await context.read<ApiClient>().get('/admin/categories');
-    return (res as List).map((c) => Category.fromJson(c)).toList();
+  Future<List<dynamic>> _fetchRaw() async {
+    final res = await context.read<ApiClient>().get(
+          '/admin/categories',
+          noCache: true,
+          timeout: const Duration(seconds: 20),
+        );
+    return res as List;
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<List<Category>> _load() async {
+    final res = await _fetchRaw();
+    _fingerprint = jsonEncode(res);
+    return res.map((c) => Category.fromJson(c)).toList();
+  }
+
+  @override
+  Future<void> onAutoRefresh() async {
+    final guard = _manualReloads;
+    final res = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() =>
+        _future = Future.value(res.map((c) => Category.fromJson(c)).toList()));
+  }
+
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   void _snack(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -209,7 +242,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       body: FutureBuilder<List<Category>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          // Pendant un rechargement, on garde la liste déjà affichée.
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
@@ -229,7 +263,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             return const Center(child: Text('Aucune catégorie. Ajoutes-en avec +'));
           }
           return RefreshIndicator(
-            onRefresh: () async => _reload(),
+            onRefresh: _reload,
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 90),
               itemCount: categories.length,

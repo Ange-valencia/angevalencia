@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'product_form_screen.dart';
@@ -13,9 +16,18 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen> {
+class _ProductsScreenState extends State<ProductsScreen>
+    with AutoRefresh<ProductsScreen> {
+  static const _fetchTimeout = Duration(seconds: 20);
+
   late Future<(List<Product>, List<Category>)> _future;
   List<Category> _categories = const [];
+  String? _fingerprint;
+
+  /// Incrémenté à chaque rechargement manuel : une réponse automatique
+  /// partie *avant* (création, modification, suppression) est ignorée pour
+  /// ne jamais réafficher un état périmé.
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -23,19 +35,49 @@ class _ProductsScreenState extends State<ProductsScreen> {
     _future = _load();
   }
 
-  Future<(List<Product>, List<Category>)> _load() async {
+  Future<(List<dynamic>, List<dynamic>)> _fetchRaw() async {
     final api = context.read<ApiClient>();
-    final products = (await api.get('/admin/products') as List)
-        .map((p) => Product.fromJson(p))
-        .toList();
-    final categories = (await api.get('/admin/categories') as List)
-        .map((c) => Category.fromJson(c))
-        .toList();
-    _categories = categories;
-    return (products, categories);
+    final rawProducts = await api.get('/admin/products',
+        noCache: true, timeout: _fetchTimeout) as List;
+    final rawCategories = await api.get('/admin/categories',
+        noCache: true, timeout: _fetchTimeout) as List;
+    return (rawProducts, rawCategories);
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<(List<Product>, List<Category>)> _load() async {
+    final (rawProducts, rawCategories) = await _fetchRaw();
+    _fingerprint = jsonEncode([rawProducts, rawCategories]);
+    final categories = rawCategories.map((c) => Category.fromJson(c)).toList();
+    _categories = categories;
+    return (rawProducts.map((p) => Product.fromJson(p)).toList(), categories);
+  }
+
+  /// Recharge la liste en arrière-plan et ne reconstruit l'écran que si les
+  /// données ont réellement changé (aucun clignotement, aucun doublon).
+  @override
+  Future<void> onAutoRefresh() async {
+    final guard = _manualReloads;
+    final (rawProducts, rawCategories) = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode([rawProducts, rawCategories]);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    final categories = rawCategories.map((c) => Category.fromJson(c)).toList();
+    setState(() {
+      _categories = categories;
+      _future = Future.value(
+          (rawProducts.map((p) => Product.fromJson(p)).toList(), categories));
+    });
+  }
+
+  /// Rechargement manuel : l'écran garde les données déjà affichées pendant
+  /// la requête (pas de clignotement) et se met à jour à la réponse.
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   String _categoryName(List<Category> categories, int? id) =>
       categories.where((c) => c.id == id).map((c) => c.name).firstOrNull ??
@@ -88,7 +130,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
       body: FutureBuilder<(List<Product>, List<Category>)>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          // Pendant un rechargement, on garde les données déjà affichées :
+          // pas de clignotement ni de perte de position de défilement.
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
@@ -110,7 +154,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             return const Center(child: Text('Aucun produit. Ajoute-en un avec +'));
           }
           return RefreshIndicator(
-            onRefresh: () async => _reload(),
+            onRefresh: _reload,
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 90),
               itemCount: products.length,
@@ -138,7 +182,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   subtitle: Text(
                     '${formatXof(p.priceXof)} · ${_categoryName(categories, p.categoryId)}'
                     '${p.subcategory != null ? ' › ${p.subcategory}' : ''}'
+                    '${p.stockTracking ? ' · Stock : ${p.stockAvailable}${p.inStock ? '' : ' (rupture)'}' : ''}'
                     '${p.isActive ? '' : ' · (inactif)'}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12),
                   ),
                   trailing: Row(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../core/responsive.dart';
 import '../providers/admin_auth.dart';
 import '../theme.dart';
@@ -149,8 +150,12 @@ class _CommunicationTile extends StatefulWidget {
   State<_CommunicationTile> createState() => _CommunicationTileState();
 }
 
-class _CommunicationTileState extends State<_CommunicationTile> {
+class _CommunicationTileState extends State<_CommunicationTile>
+    with AutoRefresh<_CommunicationTile> {
   int _pending = 0;
+
+  @override
+  Duration get autoRefreshInterval => const Duration(seconds: 30);
 
   @override
   void initState() {
@@ -158,12 +163,20 @@ class _CommunicationTileState extends State<_CommunicationTile> {
     _load();
   }
 
+  @override
+  Future<void> onAutoRefresh() => _load();
+
   Future<void> _load() async {
     try {
-      final res =
-          await context.read<ApiClient>().get('/admin/chat/stats');
+      final res = await context.read<ApiClient>().get(
+            '/admin/chat/stats',
+            noCache: true,
+            timeout: const Duration(seconds: 15),
+          );
       if (!mounted || res is! Map) return;
-      setState(() => _pending = (res['pending_conversations'] ?? 0) as int);
+      final pending = (res['pending_conversations'] ?? 0) as int;
+      if (pending == _pending) return;
+      setState(() => _pending = pending);
     } catch (_) {}
   }
 

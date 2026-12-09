@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../core/external_links.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -17,8 +20,11 @@ class PinResetsScreen extends StatefulWidget {
   State<PinResetsScreen> createState() => _PinResetsScreenState();
 }
 
-class _PinResetsScreenState extends State<PinResetsScreen> {
+class _PinResetsScreenState extends State<PinResetsScreen>
+    with AutoRefresh<PinResetsScreen> {
   late Future<List<PinResetRequest>> _future;
+  String? _fingerprint;
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -26,9 +32,17 @@ class _PinResetsScreenState extends State<PinResetsScreen> {
     _future = _load();
   }
 
-  Future<List<PinResetRequest>> _load() async {
-    final res = await context.read<ApiClient>().get('/admin/pin-resets');
-    final all = (res as List)
+  Future<List<dynamic>> _fetchRaw() async {
+    final res = await context.read<ApiClient>().get(
+          '/admin/pin-resets',
+          noCache: true,
+          timeout: const Duration(seconds: 20),
+        );
+    return res as List;
+  }
+
+  List<PinResetRequest> _parse(List<dynamic> res) {
+    final all = res
         .map((r) => PinResetRequest.fromJson(r.cast<String, dynamic>()))
         .toList();
     // En attente d'abord, puis les plus récentes.
@@ -39,7 +53,29 @@ class _PinResetsScreenState extends State<PinResetsScreen> {
     return all;
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<List<PinResetRequest>> _load() async {
+    final res = await _fetchRaw();
+    _fingerprint = jsonEncode(res);
+    return _parse(res);
+  }
+
+  @override
+  Future<void> onAutoRefresh() async {
+    final guard = _manualReloads;
+    final res = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() => _future = Future.value(_parse(res)));
+  }
+
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   void _snack(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -80,7 +116,8 @@ class _PinResetsScreenState extends State<PinResetsScreen> {
       body: FutureBuilder<List<PinResetRequest>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          // Pendant un rechargement, on garde la liste déjà affichée.
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../theme.dart';
 
 /// Module FOURNISSEURS — conserver informations utiles.
@@ -13,8 +16,11 @@ class SuppliersScreen extends StatefulWidget {
   State<SuppliersScreen> createState() => _SuppliersScreenState();
 }
 
-class _SuppliersScreenState extends State<SuppliersScreen> {
+class _SuppliersScreenState extends State<SuppliersScreen>
+    with AutoRefresh<SuppliersScreen> {
   late Future<List<dynamic>> _future;
+  String? _fingerprint;
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -22,15 +28,35 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     _future = _load();
   }
 
-  Future<List<dynamic>> _load() async {
+  Future<List<dynamic>> _fetchRaw() async {
     final api = context.read<ApiClient>();
-    final res = await api.get('/admin/suppliers');
+    final res = await api.get('/admin/suppliers',
+        noCache: true, timeout: const Duration(seconds: 20));
     return (res as List<dynamic>);
   }
 
+  Future<List<dynamic>> _load() async {
+    final res = await _fetchRaw();
+    _fingerprint = jsonEncode(res);
+    return res;
+  }
+
+  @override
+  Future<void> onAutoRefresh() async {
+    final guard = _manualReloads;
+    final res = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() => _future = Future.value(res));
+  }
+
   Future<void> _reload() async {
-    setState(() { _future = _load(); });
-    await _future;
+    _manualReloads++;
+    final future = _load();
+    setState(() { _future = future; });
+    await future.then<void>((_) {}, onError: (_) {});
   }
 
   void _snack(String msg, {bool error = false}) =>
@@ -117,7 +143,8 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
         child: FutureBuilder<List<dynamic>>(
           future: _future,
           builder: (ctx, snap) {
-            if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+            // Pendant un rechargement, on garde la liste déjà affichée.
+            if (snap.connectionState != ConnectionState.done && !snap.hasData) return const Center(child: CircularProgressIndicator());
             if (snap.hasError) return Center(child: Text('Erreur : ${snap.error}'));
             final items = snap.data ?? [];
             if (items.isEmpty) return ListView(children: const [Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Aucun fournisseur')))]);

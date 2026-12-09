@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -12,8 +15,11 @@ class ClientsScreen extends StatefulWidget {
   State<ClientsScreen> createState() => _ClientsScreenState();
 }
 
-class _ClientsScreenState extends State<ClientsScreen> {
+class _ClientsScreenState extends State<ClientsScreen>
+    with AutoRefresh<ClientsScreen> {
   late Future<List<AdminUser>> _future;
+  String? _fingerprint;
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -21,12 +27,39 @@ class _ClientsScreenState extends State<ClientsScreen> {
     _future = _load();
   }
 
-  Future<List<AdminUser>> _load() async {
-    final res = await context.read<ApiClient>().get('/admin/users');
-    return (res as List).map((u) => AdminUser.fromJson(u)).toList();
+  Future<List<dynamic>> _fetchRaw() async {
+    final res = await context.read<ApiClient>().get(
+          '/admin/users',
+          noCache: true,
+          timeout: const Duration(seconds: 20),
+        );
+    return res as List;
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<List<AdminUser>> _load() async {
+    final res = await _fetchRaw();
+    _fingerprint = jsonEncode(res);
+    return res.map((u) => AdminUser.fromJson(u)).toList();
+  }
+
+  @override
+  Future<void> onAutoRefresh() async {
+    final guard = _manualReloads;
+    final res = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() =>
+        _future = Future.value(res.map((u) => AdminUser.fromJson(u)).toList()));
+  }
+
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +68,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
       body: FutureBuilder<List<AdminUser>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          // Pendant un rechargement, on garde la liste déjà affichée.
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
@@ -56,7 +90,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
             return const Center(child: Text('Aucun client inscrit pour l’instant'));
           }
           return RefreshIndicator(
-            onRefresh: () async => _reload(),
+            onRefresh: _reload,
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
               itemCount: users.length,

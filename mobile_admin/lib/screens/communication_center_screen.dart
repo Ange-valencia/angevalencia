@@ -79,7 +79,9 @@ class _CommunicationCenterScreenState
   Future<dynamic> _getOrNull(String path,
       [Map<String, dynamic>? query]) async {
     try {
-      return await context.read<ApiClient>().get(path, query: query);
+      return await context
+          .read<ApiClient>()
+          .get(path, query: query, noCache: true);
     } catch (_) {
       return null;
     }
@@ -98,7 +100,7 @@ class _CommunicationCenterScreenState
     }
     try {
       final results = await Future.wait<dynamic>([
-        api.get('/admin/chat/conversations', query: query),
+        api.get('/admin/chat/conversations', query: query, noCache: true),
         _getOrNull('/admin/chat/stats'),
         _getOrNull('/admin/chat/robot-config'),
       ]);

@@ -29,8 +29,11 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
   }
 
   Future<PaymentConfig> _load() async {
-    final res =
-        await context.read<ApiClient>().get('/admin/payments/config');
+    final res = await context.read<ApiClient>().get(
+      '/admin/payments/config',
+      noCache: true,
+      timeout: const Duration(seconds: 20),
+    );
     final config = PaymentConfig.fromJson(res);
     _onCtrl.text = config.orangeMoneyNumber ?? '';
     _waveCtrl.text = config.waveNumber ?? '';

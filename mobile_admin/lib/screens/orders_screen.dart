@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'order_detail_screen.dart';
@@ -15,9 +18,17 @@ class OrdersScreen extends StatefulWidget {
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
-class _OrdersScreenState extends State<OrdersScreen> {
+class _OrdersScreenState extends State<OrdersScreen>
+    with AutoRefresh<OrdersScreen> {
+  static const _fetchTimeout = Duration(seconds: 20);
+
   String? _filter;
   late Future<List<OrderInfo>> _future;
+  String? _fingerprint;
+
+  /// Incrémenté à chaque rechargement manuel : une réponse automatique
+  /// partie avant est ignorée (jamais d'état périmé réaffiché).
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -25,18 +36,48 @@ class _OrdersScreenState extends State<OrdersScreen> {
     _future = _load();
   }
 
-  Future<List<OrderInfo>> _load() async {
+  Future<List<dynamic>> _fetchRaw(String? filter) async {
     final res = await context.read<ApiClient>().get(
-      '/admin/orders',
-      query: _filter == null ? null : {'tracking_status': _filter},
-    );
-    return (res as List).map((o) => OrderInfo.fromJson(o)).toList();
+          '/admin/orders',
+          query: filter == null ? null : {'tracking_status': filter},
+          noCache: true,
+          timeout: _fetchTimeout,
+        );
+    return res as List;
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<List<OrderInfo>> _load() async {
+    final filter = _filter;
+    final res = await _fetchRaw(filter);
+    // Réponse d'un autre filtre : elle ne doit pas devenir la référence.
+    if (filter == _filter) _fingerprint = jsonEncode(res);
+    return res.map((o) => OrderInfo.fromJson(o)).toList();
+  }
+
+  /// Recharge les commandes en arrière-plan sans clignotement ni doublon.
+  @override
+  Future<void> onAutoRefresh() async {
+    final filter = _filter;
+    final guard = _manualReloads;
+    final res = await _fetchRaw(filter);
+    if (!mounted || filter != _filter || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() =>
+        _future = Future.value(res.map((o) => OrderInfo.fromJson(o)).toList()));
+  }
+
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   void _setFilter(String? f) {
     _filter = f;
+    _fingerprint = null;
     _reload();
   }
 
@@ -76,7 +117,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
             child: FutureBuilder<List<OrderInfo>>(
               future: _future,
               builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
+                // Pendant un rechargement, on garde la liste affichée.
+                if (snap.connectionState != ConnectionState.done &&
+                    !snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snap.hasError) {
@@ -101,7 +144,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   );
                 }
                 return RefreshIndicator(
-                  onRefresh: () async => _reload(),
+                  onRefresh: _reload,
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
                     itemCount: orders.length,

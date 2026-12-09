@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../core/responsive.dart';
 import '../theme.dart';
 import '../models.dart';
@@ -18,7 +20,8 @@ class ProductFormScreen extends StatefulWidget {
   State<ProductFormScreen> createState() => _ProductFormScreenState();
 }
 
-class _ProductFormScreenState extends State<ProductFormScreen> {
+class _ProductFormScreenState extends State<ProductFormScreen>
+    with AutoRefresh<ProductFormScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _descCtrl;
   late final TextEditingController _priceCtrl;
@@ -89,6 +92,121 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _flashEnds = p?.flashEndsAt;
     _isPopular = p?.isPopular ?? false;
     _isActive = p?.isActive ?? true;
+    _initialSignature = _signature();
+    if (p != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFromServer());
+    }
+  }
+
+  /// Signature des champs modifiables : sert à ne jamais écraser une saisie.
+  String _signature() => [
+        _nameCtrl.text,
+        _descCtrl.text,
+        _priceCtrl.text,
+        _deliveryCtrl.text,
+        _promoCtrl.text,
+        _purchasePriceCtrl.text,
+        '$_isFlash',
+        '$_isPromo',
+        '$_stockTracking',
+        '$_isPopular',
+        '$_isActive',
+        '$_categoryId',
+        '$_subcategory',
+        '${_flashEnds?.millisecondsSinceEpoch}',
+        ..._imageCtrls.map((c) => c.text),
+      ].join('|');
+  late String _initialSignature;
+
+  /// Formulaire ouvert longtemps : on le garde synchronisé avec le serveur,
+  /// mais uniquement si l'admin n'a encore rien modifié.
+  @override
+  Duration get autoRefreshInterval => const Duration(seconds: 30);
+
+  @override
+  Future<void> onAutoRefresh() async {
+    if (_loading || _uploadingKeys.isNotEmpty) return;
+    if (_signature() != _initialSignature) return;
+    await _refreshFromServer();
+  }
+
+  /// Recharge les détails du produit depuis le serveur à l'ouverture et
+  /// périodiquement. Les champs déjà modifiés par l'utilisateur ne sont
+  /// jamais écrasés.
+  Future<void> _refreshFromServer() async {
+    final id = widget.product?.id;
+    if (id == null) return;
+    try {
+      final res = await context.read<ApiClient>().get(
+            '/admin/products',
+            noCache: true,
+            timeout: const Duration(seconds: 15),
+          ) as List;
+      final fresh = res
+          .map((p) => Product.fromJson(p))
+          .where((p) => p.id == id)
+          .firstOrNull;
+      if (!mounted || fresh == null) return;
+      if (_signature() != _initialSignature) {
+        if (fresh.name != widget.product!.name ||
+            fresh.priceXof != widget.product!.priceXof ||
+            fresh.isActive != widget.product!.isActive) {
+          _snack('Ce produit a été modifié ailleurs : tes saisies sont conservées.');
+        }
+        return;
+      }
+      setState(() {
+        _nameCtrl.text = fresh.name;
+        _descCtrl.text = fresh.description ?? '';
+        _priceCtrl.text = fresh.priceXof.toString();
+        _deliveryCtrl.text = fresh.deliveryDelayText;
+        _promoCtrl.text = fresh.promoPriceXof?.toString() ?? '';
+        _purchasePriceCtrl.text = fresh.purchasePriceXof?.toString() ?? '';
+        _isFlash = fresh.isFlashOffer;
+        _isPromo = fresh.hasPromo;
+        _flashPct = fresh.flashDiscountPct ?? _flashPct;
+        _flashEnds = fresh.flashEndsAt;
+        _stockTracking = fresh.stockTracking;
+        _isPopular = fresh.isPopular;
+        _isActive = fresh.isActive;
+        _categoryId = fresh.categoryId;
+        _subcategory = fresh.subcategory;
+        _syncImageSlots(fresh.images);
+      });
+      _initialSignature = _signature();
+    } catch (_) {
+      // Hors ligne : le formulaire reste sur les données déjà chargées.
+    }
+  }
+
+  /// Aligne les emplacements d'images sur la version serveur. Appelé seulement
+  /// quand l'admin n'a rien saisi (signature inchangée) : jamais d'écrasement
+  /// d'un envoi ou d'une URL éditée à la main.
+  void _syncImageSlots(List<String> freshImages) {
+    if (_uploadingKeys.isNotEmpty) return;
+    final next = freshImages.where((u) => u.trim().isNotEmpty).toList();
+    final current = _imageCtrls
+        .map((c) => c.text.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (listEquals(current, next)) return;
+    while (_imageCtrls.length < next.length) {
+      _imageCtrls.add(TextEditingController());
+      _slotKeys.add(_nextSlotKey++);
+    }
+    for (var i = 0; i < next.length; i++) {
+      _imageCtrls[i].text = next[i];
+    }
+    // Slots en trop : retirés par la fin, jamais pendant un envoi.
+    while (_imageCtrls.length > next.length && _imageCtrls.length > 1) {
+      final key = _slotKeys.removeLast();
+      final ctrl = _imageCtrls.removeLast();
+      _uploadingKeys.remove(key);
+      _localPreviews.remove(key);
+      // Libération après la reconstruction : le champ encore affiché dans
+      // cette frame ne doit pas utiliser un contrôleur disposé.
+      WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
+    }
   }
 
   @override
@@ -338,6 +456,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<int>(
+            // initialValue n'est lu qu'à la création : la clé force la
+            // reconstruction quand le serveur change la valeur.
+            key: ValueKey(_categoryId),
             initialValue: _categoryId,
             decoration: const InputDecoration(labelText: 'Catégorie'),
             items: widget.categories
@@ -354,6 +475,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           const SizedBox(height: 12),
           if (_subcategoryOptions(_categoryId).isNotEmpty) ...[
             DropdownButtonFormField<String?>(
+              key: ValueKey(_subcategory),
               initialValue: _subcategory,
               decoration: const InputDecoration(labelText: 'Sous-catégorie'),
               items: [
@@ -445,6 +567,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               children: [
                 Expanded(
                   child: TextFormField(
+                    key: ValueKey(_flashPct),
                     initialValue: '$_flashPct',
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],

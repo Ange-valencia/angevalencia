@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../core/responsive.dart';
 import '../theme.dart';
 
@@ -19,7 +20,7 @@ class StockRobotScreen extends StatefulWidget {
 }
 
 class _StockRobotScreenState extends State<StockRobotScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AutoRefresh<StockRobotScreen> {
   late final TabController _tab;
   bool _loading = true;
   bool _busy = false;
@@ -68,33 +69,47 @@ class _StockRobotScreenState extends State<StockRobotScreen>
 
   Future<T> _get<T>(ApiClient api, String path, T fallback) async {
     try {
-      final res = await api.get(path);
+      final res = await api.get(path, noCache: true);
       return (res as T?) ?? fallback;
     } catch (_) {
       return fallback;
     }
   }
 
-  Future<void> _load() async {
+  /// Rafraîchissement du robot : plus lent (beaucoup de données) et
+  /// silencieux (jamais de spinner ni de perte de saisie en cours).
+  @override
+  Duration get autoRefreshInterval => const Duration(seconds: 60);
+
+  @override
+  Future<void> onAutoRefresh() async {
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus != null && focus.context?.widget is EditableText) return;
+    await _load(silent: true);
+  }
+
+  Future<void> _load({bool silent = false}) async {
     final api = context.read<ApiClient>();
-    setState(() { _loading = true; _error = null; });
+    if (!silent) setState(() { _loading = true; _error = null; });
     try {
       const base = '/admin/stock-robot';
+      // En mode silencieux, l'échec d'un endpoint conserve la valeur déjà
+      // affichée au lieu de vider la section.
       final results = await Future.wait([
-        _get<Map<String, dynamic>>(api, '$base/status', {}),
-        _get<List<dynamic>>(api, '$base/critical', []),
-        _get<List<dynamic>>(api, '$base/soon-out', []),
-        _get<List<dynamic>>(api, '$base/best-sellers', []),
-        _get<List<dynamic>>(api, '$base/stagnant', []),
-        _get<List<dynamic>>(api, '$base/dormant', []),
-        _get<List<dynamic>>(api, '$base/stockout-predictions', []),
-        _get<List<dynamic>>(api, '$base/proposals?status=pending_approval', []),
-        _get<List<dynamic>>(api, '$base/alerts?status=open', []),
-        _get<Map<String, dynamic>>(api, '$base/movements?limit=100', {}),
-        _get<List<dynamic>>(api, '$base/anomalies', []),
-        _get<List<dynamic>>(api, '$base/returns', []),
-        _get<Map<String, dynamic>>(api, '$base/reports/daily', {}),
-        _get<Map<String, dynamic>>(api, '$base/reports/monthly', {}),
+        _get<Map<String, dynamic>>(api, '$base/status', silent ? _status : {}),
+        _get<List<dynamic>>(api, '$base/critical', silent ? _critical : []),
+        _get<List<dynamic>>(api, '$base/soon-out', silent ? _soonOut : []),
+        _get<List<dynamic>>(api, '$base/best-sellers', silent ? _bestSellers : []),
+        _get<List<dynamic>>(api, '$base/stagnant', silent ? _stagnant : []),
+        _get<List<dynamic>>(api, '$base/dormant', silent ? _dormant : []),
+        _get<List<dynamic>>(api, '$base/stockout-predictions', silent ? _predictions : []),
+        _get<List<dynamic>>(api, '$base/proposals?status=pending_approval', silent ? _proposals : []),
+        _get<List<dynamic>>(api, '$base/alerts?status=open', silent ? _alerts : []),
+        _get<Map<String, dynamic>>(api, '$base/movements?limit=100', silent ? {'items': _movements} : {}),
+        _get<List<dynamic>>(api, '$base/anomalies', silent ? _anomalies : []),
+        _get<List<dynamic>>(api, '$base/returns', silent ? _returns : []),
+        _get<Map<String, dynamic>>(api, '$base/reports/daily', silent ? _daily : {}),
+        _get<Map<String, dynamic>>(api, '$base/reports/monthly', silent ? _monthly : {}),
       ]);
       if (!mounted) return;
       setState(() {
@@ -108,16 +123,21 @@ class _StockRobotScreenState extends State<StockRobotScreen>
         _proposals = results[7] as List<dynamic>;
         _alerts = results[8] as List<dynamic>;
         final mv = results[9] as Map<String, dynamic>;
-        _movements = (mv['items'] as List<dynamic>?) ?? [];
+        _movements = (mv['items'] as List<dynamic>?) ?? _movements;
         _anomalies = results[10] as List<dynamic>;
         _returns = results[11] as List<dynamic>;
         _daily = results[12] as Map<String, dynamic>;
         _monthly = results[13] as Map<String, dynamic>;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      setState(() {
+        _loading = false;
+        // Silencieux : les données déjà affichées restent en place.
+        if (!silent) _error = e.toString();
+      });
     }
   }
 

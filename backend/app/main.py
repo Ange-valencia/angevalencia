@@ -74,6 +74,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def _no_store_api_responses(request, call_next):
+    """Empêche le cache (navigateur/proxy) sur les réponses API dynamiques.
+
+    Sans cet en-tête, l'admin web peut afficher des listes périmées (produits,
+    commandes, paiements...) même quand les données ont changé côté serveur.
+    Les endpoints qui gèrent eux-mêmes leur cache (ex. médias avec Cache-Control
+    explicite, app-config) ne sont pas écrasés.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith(settings.api_prefix) and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
 prefix = settings.api_prefix
 app.include_router(auth.router, prefix=f"{prefix}/auth", tags=["auth"])
 app.include_router(transport.router, prefix=f"{prefix}/transport", tags=["transport"])

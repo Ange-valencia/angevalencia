@@ -178,10 +178,18 @@ class Product {
     this.colors = const [],
     this.purchasePriceXof,
     this.stockTracking = false,
+    this.stockOnHand = 0,
+    this.stockAvailable = 0,
+    this.inStock = true,
   });
 
   final int? purchasePriceXof;
   final bool stockTracking;
+
+  /// Stock réel renvoyé par le serveur (robot intelligent de stock).
+  final int stockOnHand;
+  final int stockAvailable;
+  final bool inStock;
 
   bool get hasPromo =>
       promoPriceXof != null && promoPriceXof! > 0 && promoPriceXof! < priceXof;
@@ -230,6 +238,9 @@ class Product {
             .toList(),
         purchasePriceXof: json['purchase_price_xof'],
         stockTracking: json['stock_tracking'] ?? false,
+        stockOnHand: json['stock_on_hand'] ?? 0,
+        stockAvailable: json['stock_available'] ?? 0,
+        inStock: json['in_stock'] ?? true,
     );
   }
 

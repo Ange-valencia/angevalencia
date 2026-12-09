@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/auto_refresh.dart';
 import '../core/external_links.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -16,8 +19,16 @@ class OrderDetailScreen extends StatefulWidget {
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
-class _OrderDetailScreenState extends State<OrderDetailScreen> {
+class _OrderDetailScreenState extends State<OrderDetailScreen>
+    with AutoRefresh<OrderDetailScreen> {
+  static const _fetchTimeout = Duration(seconds: 20);
+
   late Future<OrderInfo> _future;
+  String? _fingerprint;
+
+  /// Incrémenté à chaque rechargement manuel : une réponse automatique
+  /// partie avant une action (statut, paiement, expédition) est ignorée.
+  int _manualReloads = 0;
 
   @override
   void initState() {
@@ -25,14 +36,46 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     _future = _load();
   }
 
+  Future<dynamic> _fetchRaw() => context.read<ApiClient>().get(
+        '/admin/orders/${widget.orderId}',
+        noCache: true,
+        timeout: _fetchTimeout,
+      );
+
   Future<OrderInfo> _load() async {
-    final res = await context.read<ApiClient>().get(
-          '/admin/orders/${widget.orderId}',
-        );
+    final res = await _fetchRaw();
+    _fingerprint = jsonEncode(res);
     return OrderInfo.fromJson((res as Map).cast<String, dynamic>());
   }
 
-  void _reload() => setState(() => _future = _load());
+  /// L'admin est en train de saisir du texte : on ne remplace surtout pas
+  /// le contenu sous ses doigts.
+  bool get _typing {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus != null && focus.context?.widget is EditableText;
+  }
+
+  /// Recharge le détail en arrière-plan (statuts, paiements, expédition
+  /// modifiés depuis un autre appareil) sans clignotement.
+  @override
+  Future<void> onAutoRefresh() async {
+    if (_typing) return;
+    final guard = _manualReloads;
+    final res = await _fetchRaw();
+    if (!mounted || guard != _manualReloads) return;
+    final fingerprint = jsonEncode(res);
+    if (fingerprint == _fingerprint) return;
+    _fingerprint = fingerprint;
+    setState(() => _future =
+        Future.value(OrderInfo.fromJson((res as Map).cast<String, dynamic>())));
+  }
+
+  Future<void> _reload() {
+    _manualReloads++;
+    final future = _load();
+    setState(() => _future = future);
+    return future.then<void>((_) {}, onError: (_) {});
+  }
 
   void _snack(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -212,7 +255,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       body: FutureBuilder<OrderInfo>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          // Pendant un rechargement, on garde le détail déjà affiché.
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
