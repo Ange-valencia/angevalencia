@@ -18,7 +18,6 @@ const String _channelDescription =
 const String _periodicTask = 'angevalencia.admin.notifications.periodic';
 const String _initialTask = 'angevalencia.admin.notifications.initial';
 const String _orderSeenPrefix = 'notif_seen_admin_order_';
-const String _pinSeenPrefix = 'notif_seen_admin_pin_';
 
 /// Canal unique, créé dès le démarrage de l'application.
 ///
@@ -201,41 +200,22 @@ class NotificationService {
       if (token.isEmpty) return;
 
       final api = ApiClient()..setToken(token);
-      final results = await Future.wait([
-        api.get('/admin/orders'),
-        api.get('/admin/pin-resets'),
-      ]);
+      final ordersRaw = await api.get('/admin/orders');
+      if (ordersRaw is! List) return;
 
-      final ordersRaw = results[0];
-      final pinResetsRaw = results[1];
-      if (ordersRaw is! List || pinResetsRaw is! List) return;
-
-      final orders =
-          ordersRaw
-              .whereType<Map>()
-              .map((item) => OrderInfo.fromJson(item.cast<String, dynamic>()))
-              .toList();
-      final pinResets =
-          pinResetsRaw
-              .whereType<Map>()
-              .map(
-                (item) =>
-                    PinResetRequest.fromJson(item.cast<String, dynamic>()),
-              )
-              .toList();
+      final orders = ordersRaw
+          .whereType<Map>()
+          .map((item) => OrderInfo.fromJson(item.cast<String, dynamic>()))
+          .toList();
 
       final suffix =
           token.length <= 12 ? token : token.substring(token.length - 12);
       final orderSeenKey = '$_orderSeenPrefix$suffix';
-      final pinSeenKey = '$_pinSeenPrefix$suffix';
       final lastOrderId = prefs.getInt(orderSeenKey);
-      final lastPinResetId = prefs.getInt(pinSeenKey);
 
       final batch = selectAdminNotifications(
         orders: orders,
-        pinResets: pinResets,
         lastOrderId: lastOrderId,
-        lastPinResetId: lastPinResetId,
       );
 
       for (final order in batch.newOrders) {
@@ -248,20 +228,8 @@ class NotificationService {
         );
       }
 
-      for (final request in batch.newPinResets) {
-        await _show(
-          id: 2000000 + request.id,
-          title: 'Code oublié',
-          body: '${request.fullName} · ${request.whatsapp}',
-          payload: 'pin-reset:${request.id}',
-        );
-      }
-
       if (batch.lastOrderId != null) {
         await prefs.setInt(orderSeenKey, batch.lastOrderId!);
-      }
-      if (batch.lastPinResetId != null) {
-        await prefs.setInt(pinSeenKey, batch.lastPinResetId!);
       }
     } catch (_) {
       // Réseau indisponible ou token expiré : nouvel essai au cycle suivant.

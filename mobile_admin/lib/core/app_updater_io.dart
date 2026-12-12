@@ -32,33 +32,11 @@ class AppUpdater with WidgetsBindingObserver {
   bool _observing = false;
 
   Future<void> checkForUpdate({bool silent = true}) async {
-    try {
-      _attach();
-      final packageInfo = await PackageInfo.fromPlatform();
-      final currentVersion = packageInfo.version;
-      final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 1;
-
-      final data = await api.get('/app-version', auth: false);
-      if (data == null) return;
-
-      final latestVersion = data['latest_version']?.toString() ?? currentVersion;
-      final latestBuild = data['version_code'] is int
-          ? data['version_code']
-          : int.tryParse(data['version_code']?.toString() ?? '1') ?? 1;
-      final downloadUrl = (data['admin_download_url']?.toString().isNotEmpty == true
-          ? data['admin_download_url'].toString()
-          : (data['download_url']?.toString() ?? ''));
-
-      final hasNewVersion = latestBuild > currentBuild || _isNewer(latestVersion, currentVersion);
-      if (!hasNewVersion) {
-        await _clearPending();
-        return; // rien à faire, RIEN à afficher
-      }
-
-      await _startAutoUpdate(downloadUrl); // silencieux
-    } catch (_) {
-      // Ne pas bloquer l'app.
-    }
+    // MISE À JOUR APK AUTOMATIQUE DÉSACTIVÉE (décision produit).
+    // Aucune vérification / aucun téléchargement / aucune installation APK
+    // ne doit être déclenché sans demande explicite de l'administrateur.
+    // Les publications web (UI distante) sont gérées séparément.
+    return;
   }
 
   void _attach() {

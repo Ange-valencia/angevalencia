@@ -12,7 +12,6 @@ import 'categories_screen.dart';
 import 'clients_screen.dart';
 import 'orders_screen.dart';
 import 'payment_settings_screen.dart';
-import 'pin_resets_screen.dart';
 import 'products_screen.dart';
 import 'stock_robot_screen.dart';
 import 'suppliers_screen.dart';
@@ -109,14 +108,6 @@ class DashboardScreen extends StatelessWidget {
                 color: const Color(0xFF6A1B9A),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const ClientsScreen())),
-              ),
-              _Tile(
-                icon: Icons.password_outlined,
-                label: 'Codes oubliés',
-                subtitle: 'Réinitialiser un PIN',
-                color: const Color(0xFFAD1457),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const PinResetsScreen())),
               ),
               _Tile(
                 icon: Icons.payments_outlined,

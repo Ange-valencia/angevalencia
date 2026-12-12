@@ -34,7 +34,9 @@ class _ProductFormScreenState extends State<ProductFormScreen>
   /// glissent lors d'une suppression pendant un envoi : jamais d'écriture
   /// dans le mauvais slot). Aucune troncature des images existantes.
   static const int _maxSlotImages = 10;
-  static const Set<String> _allowedExts = {'jpg', 'jpeg', 'png', 'webp'};
+  static const Set<String> _allowedExts = {
+    'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'
+  };
   final List<int> _slotKeys = [];
   final Set<int> _uploadingKeys = {};
   final Map<int, Uint8List> _localPreviews = {};
@@ -258,17 +260,19 @@ class _ProductFormScreenState extends State<ProductFormScreen>
     }
     if (picked == null || !mounted) return;
 
-    // Validation format locale (le serveur tranche définitivement).
+    // Validation locale souple (le serveur tranche définitivement sur les octets).
     final rawName = picked.name.split(RegExp(r'[/\\]')).last.trim();
     final ext = rawName.contains('.')
         ? rawName.split('.').last.toLowerCase()
         : '';
     final mime = (picked.mimeType ?? '').toLowerCase();
     final extOk = ext.isEmpty || _allowedExts.contains(ext);
-    final mimeOk = mime.isEmpty || mime.startsWith('image/jpeg') ||
-        mime.startsWith('image/png') || mime.startsWith('image/webp');
-    if (!extOk || !mimeOk) {
-      _snack('Format non pris en charge : utilisez une image JPG, PNG ou WebP');
+    final mimeOk = mime.isEmpty ||
+        mime.startsWith('image/'); // JPG/PNG/WebP/HEIC/HEIF etc.
+    if (!extOk && !mimeOk) {
+      _snack(
+          'Format non reconnu. Formats acceptés : JPG, PNG, WebP, HEIC. '
+          'Choisissez une autre photo.');
       return;
     }
 
@@ -297,18 +301,21 @@ class _ProductFormScreenState extends State<ProductFormScreen>
             ? 'png'
             : mime == 'image/webp'
                 ? 'webp'
-                : 'jpg');
+                : (mime == 'image/heic' || mime == 'image/heif')
+                    ? 'heic'
+                    : 'jpg');
     final filename = rawName.isEmpty
         ? 'produit_${DateTime.now().millisecondsSinceEpoch}.$safeExt'
         : (ext.isEmpty
             ? '$rawName.$safeExt'
             : rawName.replaceAll(RegExp(r'\s+'), '_'));
-    final contentType = mime.isNotEmpty &&
-            (mime.startsWith('image/'))
+    final contentType = mime.isNotEmpty && mime.startsWith('image/')
         ? mime
         : switch (safeExt) {
             'png' => 'image/png',
             'webp' => 'image/webp',
+            'heic' => 'image/heic',
+            'heif' => 'image/heif',
             _ => 'image/jpeg',
           };
 

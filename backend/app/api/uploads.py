@@ -21,6 +21,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Upload
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
+# Support HEIC/HEIF (photos iPhone / certains Android) si la dépendance est
+# disponible. Sans elle, on garde les formats historiques sans casser l'app.
+try:  # pragma: no cover - dépend de l'environnement
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+except Exception:
+    pass
+
 from ..config import settings
 from ..core.dependencies import require_admin
 from ..database import get_db
@@ -31,7 +40,10 @@ router = APIRouter()
 
 MAX_W = 1600  # compression serveur : grand côté ≤1600 px
 JPEG_Q = 85
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
+# Formats acceptés (détection sur les octets réels). HEIC/HEIF est accepté
+# quand le décodeur est disponible (pillow-heif) ; sinon l'upload renvoie
+# une erreur claire au lieu de casser silencieusement.
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "HEIF", "HEIC", "MPO"}
 VARIANT_WIDTHS = {"thumb": 640, "card": 320}
 
 _MEDIA_ID_IN_PATH = re.compile(r"/api/media/(\d+)")
@@ -150,11 +162,13 @@ def _encode_jpeg(img: Image.Image, quality: int = JPEG_Q) -> bytes:
 
 
 def store_uploaded_image(db: Session, file: UploadFile) -> Media:
-    """Valide (JPG/PNG/WebP), optimise et stocke une image uploadée.
+    """Valide, optimise et stocke une image uploadée.
 
     Partagé par l'upload admin (produits) et les photos du chat (client/admin).
     L'appelant contrôle le commit (le `Media` est flushé, l'id est disponible).
     Stockage fichier persistant si possible, repli blob en base sinon.
+    Formats acceptés : JPG/JPEG, PNG, WebP, HEIC/HEIF (si décodeur dispo).
+    Les images sont normalisées en JPEG optimisé (orientation EXIF corrigée).
     """
     raw = file.file.read()
     if not raw:
@@ -162,7 +176,8 @@ def store_uploaded_image(db: Session, file: UploadFile) -> Media:
     if len(raw) > _max_bytes():
         raise HTTPException(
             413,
-            f"Image trop lourde (max {settings.max_upload_mb} Mo) — réduis la photo")
+            f"Image trop lourde (max {settings.max_upload_mb} Mo). "
+            "Réduisez la photo ou choisissez une image plus légère.")
 
     # Validation du format réel (les octets, pas le nom ni le content-type).
     try:
@@ -170,20 +185,34 @@ def store_uploaded_image(db: Session, file: UploadFile) -> Media:
         fmt = (probe.format or "").upper()
     except Exception:
         raise HTTPException(
-            415, "Format non pris en charge : utilisez une image JPG, PNG ou WebP")
+            415,
+            "Format d'image non reconnu. Formats acceptés : JPG, PNG, WebP, HEIC. "
+            "Réessayez avec une photo JPG/PNG.")
     if fmt not in ALLOWED_FORMATS:
         raise HTTPException(
-            415, "Format non pris en charge : utilisez une image JPG, PNG ou WebP")
+            415,
+            f"Format {fmt or 'inconnu'} non pris en charge. "
+            "Formats acceptés : JPG, PNG, WebP, HEIC.")
     try:
-        Image.open(BytesIO(raw)).verify()
         img = Image.open(BytesIO(raw))
+        # Certains formats (HEIC) ne supportent pas verify() de la même façon;
+        # on charge puis on normalise. exif_transpose corrige l'orientation.
+        img.load()
         img = ImageOps.exif_transpose(img)
         img.thumbnail((MAX_W, MAX_W), Image.LANCZOS)
         processed = _encode_jpeg(img)
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(400, "Fichier image illisible ou corrompu")
+        if fmt in {"HEIF", "HEIC"}:
+            raise HTTPException(
+                415,
+                "Photo HEIC/HEIF reçue mais le serveur ne peut pas la convertir "
+                "pour le moment. Réessayez en JPG/PNG (ou activez le format "
+                "compatible dans l'appareil photo).")
+        raise HTTPException(
+            400,
+            "Fichier image illisible ou corrompu. Réessayez avec une autre photo.")
 
     media = Media(mimetype="image/jpeg", data=b"", storage_path=None)
     db.add(media)

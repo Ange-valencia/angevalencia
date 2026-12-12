@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
 done
 
 BACKEND_FILES=(
+  requirements.txt
   app/api/admin.py
   app/api/app_config.py
   app/api/auth.py

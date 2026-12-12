@@ -403,44 +403,6 @@ class OrderInfo {
       );
 }
 
-class PinResetRequest {
-  final int id;
-  final int? userId;
-  final String fullName;
-  final String whatsapp;
-  final String code;
-  final String status;
-  final DateTime? createdAt;
-  final DateTime? expiresAt;
-
-  PinResetRequest({
-    required this.id,
-    this.userId,
-    required this.fullName,
-    required this.whatsapp,
-    required this.code,
-    required this.status,
-    this.createdAt,
-    this.expiresAt,
-  });
-
-  factory PinResetRequest.fromJson(Map<String, dynamic> json) =>
-      PinResetRequest(
-        id: json['id'],
-        userId: json['user_id'],
-        fullName: json['full_name'],
-        whatsapp: json['whatsapp'],
-        code: json['code'],
-        status: json['status'] ?? 'pending',
-        createdAt: json['created_at'] != null
-            ? DateTime.tryParse(json['created_at'])
-            : null,
-        expiresAt: json['expires_at'] != null
-            ? DateTime.tryParse(json['expires_at'])
-            : null,
-      );
-}
-
 const orderStatusLabels = {
   'commande_recue': 'Commande reçue',
   'achat_chine': 'Achat en Chine',
