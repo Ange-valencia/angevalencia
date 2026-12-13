@@ -408,6 +408,11 @@ class Media(Base, TimestampMixin):
     mimetype: Mapped[str] = mapped_column(String(60), default="image/jpeg")
     data: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
     storage_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Source image retained unchanged for reprocessing/download. The optimized
+    # JPEG above remains the default URL used by product cards and clients.
+    original_mimetype: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    original_storage_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    original_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 # ---------------------------------------------------------------- chat / assistance

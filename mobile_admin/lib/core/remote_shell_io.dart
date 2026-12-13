@@ -142,9 +142,13 @@ class _RemoteShellState extends State<RemoteShell> {
       await platform.setMediaPlaybackRequiresUserGesture(true);
       await platform.setMixedContentMode(MixedContentMode.neverAllow);
       await platform.setGeolocationEnabled(false);
-      await platform.setAllowFileAccess(false);
-      await platform.setAllowContentAccess(false);
-      if (widget.fileSelector != null) {
+      // Le sélecteur natif renvoie une URI `file://` du cache de l'app : la
+      // WebView doit pouvoir ouvrir ce fichier local pour l'envoyer au
+      // serveur. Sans sélecteur, l'accès reste verrouillé.
+      final needsLocalFiles = widget.fileSelector != null;
+      await platform.setAllowFileAccess(needsLocalFiles);
+      await platform.setAllowContentAccess(needsLocalFiles);
+      if (needsLocalFiles) {
         await platform.setOnShowFileSelector((params) {
           return widget.fileSelector!(
             RemoteFileSelectorRequest(

@@ -197,8 +197,19 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
         maxHeight: 1600,
         imageQuality: 90,
       );
-      return file == null ? <String>[] : <String>[file.path];
-    } catch (_) {
+      // Le plugin Android convertit chaque valeur avec `Uri.parse(...)` :
+      // un chemin nu (« /data/... ») n'a pas de scheme et la WebView ne peut
+      // pas lire le fichier. On renvoie donc une URI `file:///...` complète.
+      return file == null ? <String>[] : <String>[Uri.file(file.path).toString()];
+    } catch (e) {
+      debugPrint('Sélection image admin impossible : $e');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Sélection d\'image impossible : $e')),
+          );
+      }
       return <String>[];
     }
   }

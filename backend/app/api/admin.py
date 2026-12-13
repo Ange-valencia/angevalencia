@@ -275,8 +275,11 @@ def update_product(product_id: int, data: ProductIn, request: Request,
     if data.category_id and db.get(Category, data.category_id) is None:
         raise HTTPException(400, "Catégorie inconnue")
 
-    for key, value in data.model_dump(exclude={"images", "sizes", "colors", "stock_tracking", "reorder_point", "safety_stock", "lead_time_days", "purchase_price_xof", "supplier_id", "initial_stock", "variants"}).items():
+    for key, value in data.model_dump(exclude={"images", "sizes", "colors", "stock_tracking", "reorder_point", "safety_stock", "lead_time_days", "purchase_price_xof", "supplier_id", "initial_stock", "variants", "delivery_delay_text"}).items():
         setattr(product, key, value)
+    # `delivery_delay_text` est nullable dans le schéma mais NOT NULL en base :
+    # un PUT qui l'omet ne doit pas provoquer une erreur 500.
+    product.delivery_delay_text = data.delivery_delay_text or "3 jours"
     # prix d'achat + fournisseur : mis à jour uniquement si explicitement fournis
     _fields_set = data.model_fields_set
     if "purchase_price_xof" in _fields_set:

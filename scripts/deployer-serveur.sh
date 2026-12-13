@@ -81,12 +81,41 @@ else:
     print('DB absente, pas de sauvegarde')
 PY" || err "Sauvegarde de la base impossible"
 
+# Les photos vivent sous MEDIA_STORAGE_DIR dans le conteneur API (par défaut
+# /data/media), et pas nécessairement dans $REMOTE_DIR/media sur l'hôte.
+# Lire le chemin réellement configuré, copier depuis le conteneur, puis vérifier
+# le nombre de fichiers et écrire des sommes de contrôle dans le backup.
+ssh_cmd "set -e
+  MEDIA_DIR=\$(docker inspect angevalencia-api --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^MEDIA_STORAGE_DIR=//p' | tail -n 1)
+  [ -n \"\$MEDIA_DIR\" ] || MEDIA_DIR=/data/media
+  if docker exec angevalencia-api test -d \"\$MEDIA_DIR\"; then
+    mkdir -p '$BACKUP/media'
+    docker cp \"angevalencia-api:\$MEDIA_DIR/.\" '$BACKUP/media/'
+    SRC_COUNT=\$(docker exec angevalencia-api find \"\$MEDIA_DIR\" -type f | wc -l)
+    DST_COUNT=\$(find '$BACKUP/media' -type f | wc -l)
+    [ \"\$SRC_COUNT\" = \"\$DST_COUNT\" ] || { echo 'Média backup incomplet' >&2; exit 1; }
+    (cd '$BACKUP/media' && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) > '$BACKUP/media.sha256'
+    echo \"Médias sauvegardés : \$DST_COUNT fichiers depuis \$MEDIA_DIR\"
+  else
+    echo \"Dossier média absent : \$MEDIA_DIR\" >&2
+    exit 1
+  fi
+  test -f '$BACKUP/media.sha256'  # un catalogue sans photo produit un fichier vide
+" || err "Sauvegarde vérifiable des médias impossible"
+
 # 2. Envoi des fichiers backend remote-UI.
 log "Envoi des fichiers backend"
 for f in "${BACKEND_FILES[@]}"; do
   ssh_cmd "mkdir -p '$REMOTE_DIR/backend/$(dirname "$f")'"
   scp -i "$SSH_KEY" -q "$LOCAL_BACKEND/$f" "$SERVER_USER@$SERVER_HOST:$REMOTE_DIR/backend/$f"
 done
+
+# Le conteneur actif n'est pas reconstruit par docker restart. Installer le
+# décodeur HEIC/HEIF déclaré dans requirements avant le redémarrage, puis
+# vérifier l'import dans le même environnement Python que l'API.
+log "Installation du décodeur HEIC/HEIF dans l'API"
+ssh_cmd "docker exec angevalencia-api python -m pip install --disable-pip-version-check 'pillow-heif>=1.0.0' >/dev/null && docker exec angevalencia-api python -c 'import pillow_heif; print(\"pillow-heif OK\")'" \
+  || err "Installation/validation de pillow-heif impossible"
 
 # 3. Caddyfile (route /web/* + en-têtes de sécurité).
 if [ "$SYNC_CADDY" = "1" ]; then

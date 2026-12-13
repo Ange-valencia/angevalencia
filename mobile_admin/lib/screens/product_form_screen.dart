@@ -258,7 +258,11 @@ class _ProductFormScreenState extends State<ProductFormScreen>
       if (mounted) _snack('Sélection d\'image impossible : $e');
       return;
     }
-    if (picked == null || !mounted) return;
+    if (picked == null) {
+      if (mounted) _snack('Aucune image sélectionnée');
+      return;
+    }
+    if (!mounted) return;
 
     // Validation locale souple (le serveur tranche définitivement sur les octets).
     final rawName = picked.name.split(RegExp(r'[/\\]')).last.trim();

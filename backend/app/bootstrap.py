@@ -189,6 +189,13 @@ def _migrate(db: Session) -> None:
         media_cols = {c["name"] for c in inspect(db.get_bind()).get_columns("media")}
         if "storage_path" not in media_cols:
             _add_column(db, "media", "storage_path", "VARCHAR(255)")
+        if "original_mimetype" not in media_cols:
+            _add_column(db, "media", "original_mimetype", "VARCHAR(100)")
+        if "original_storage_path" not in media_cols:
+            _add_column(db, "media", "original_storage_path", "VARCHAR(255)")
+        if "original_data" not in media_cols:
+            blob_type = "BYTEA" if db.get_bind().dialect.name == "postgresql" else "BLOB"
+            _add_column(db, "media", "original_data", blob_type)
     except Exception:
         db.rollback()
 

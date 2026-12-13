@@ -16,6 +16,11 @@ DB = os.path.join(tempfile.gettempdir(), "av_images_test.db")
 MEDIA_DIR = os.path.join(tempfile.gettempdir(), "av_images_media_test")
 if os.path.exists(DB):
     os.unlink(DB)
+for suffix in ("-journal", "-wal", "-shm"):
+    try:
+        os.unlink(DB + suffix)
+    except FileNotFoundError:
+        pass
 os.environ["DATABASE_URL"] = f"sqlite:///{DB}"
 os.environ["MEDIA_STORAGE_DIR"] = MEDIA_DIR
 os.environ["MAX_UPLOAD_MB"] = "1"  # petit plafond pour tester le 413
@@ -26,6 +31,8 @@ from PIL import Image  # noqa: E402
 
 from app.core.security import create_access_token, hash_password  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
+# Avoid loading production seed data into the isolated test database; this
+# script creates only the category and users it needs below.
 import app.main as main_module  # noqa: E402,F401
 from app.models import Category, Media, Product, ProductImage, User  # noqa: E402
 
@@ -78,12 +85,15 @@ ok(payload["url"] == f"/api/media/{media_id}",
 
 db = SessionLocal()
 media = db.get(Media, media_id)
-ok(media.storage_path == f"{media_id}/original.jpg",
+ok(media.storage_path == f"{media_id}/optimized.jpg",
    "upload : storage_path fichier persistant")
 ok(not media.data, "upload : octets NON stockés en base (data vide)")
 file_path = os.path.join(MEDIA_DIR, media.storage_path)
 ok(os.path.isfile(file_path) and os.path.getsize(file_path) > 0,
    "upload : fichier présent sur le disque")
+source_path = os.path.join(MEDIA_DIR, media.original_storage_path)
+ok(os.path.isfile(source_path) and open(source_path, "rb").read() == buf.getvalue(),
+   "upload : source PNG conservée sans modification")
 db.close()
 
 # --- lecture + variantes miniature
@@ -92,6 +102,9 @@ ok(r.status_code == 200 and r.headers["content-type"] == "image/jpeg",
    "GET original : image/jpeg optimisée")
 ok(r.content == open(file_path, "rb").read(),
    "GET original : octets identiques au fichier stocké")
+r = http.get(f"/api/media/{media_id}?variant=original")
+ok(r.status_code == 200 and r.headers["content-type"] == "image/png"
+   and r.content == buf.getvalue(), "GET ?variant=original : source et Content-Type exacts")
 r = http.get(f"/api/media/{media_id}?variant=thumb")
 thumb = Image.open(BytesIO(r.content))
 ok(r.status_code == 200 and max(thumb.size) <= 640,
@@ -108,6 +121,15 @@ buf = BytesIO()
 Image.new("RGB", (300, 300), (0, 128, 0)).save(buf, "WEBP")
 r = _upload(buf.getvalue(), "photo.webp", "image/webp")
 ok(r.status_code == 200, f"upload WebP accepté ({r.status_code})")
+webp_id = r.json()["id"]
+r = http.get(f"/api/media/{webp_id}?variant=original")
+ok(r.status_code == 200 and r.headers["content-type"] == "image/webp",
+   "source WebP conservée avec le bon Content-Type")
+
+r = http.post("/api/admin/uploads", files={"file": ("photo.png", _png())}, headers=HA)
+ok(r.status_code == 403, "upload refusé au compte client (403)")
+r = http.get("/api/media/999999")
+ok(r.status_code == 404, "média absent renvoie 404")
 
 # --- GIF / texte / corrompu rejetés
 buf = BytesIO()
@@ -159,6 +181,18 @@ ok(img["url"] == f"https://public.test/api/media/{media_id}",
 ok(img["thumbnail_url"] == f"https://public.test/api/media/{media_id}?variant=thumb",
    "catalogue : thumbnail_url reconstruite")
 ok(img["media_id"] == media_id, "catalogue : media_id exposé")
+
+# Remplacer/réordonner des images conserve plusieurs associations et ne
+# détruit jamais les médias uploadés précédemment.
+r = http.put(f"/api/admin/products/{product_id}", json={
+    "category_id": cat_id, "name": "Produit Images Test", "price_xof": 5000,
+    "is_active": True, "stock_tracking": False,
+    "images": [f"/api/media/{webp_id}", f"/api/media/{media_id}"],
+}, headers=HM)
+assert r.status_code == 200, r.text
+ok(len(r.json()["images"]) == 2, "produit : plusieurs images après remplacement")
+ok(http.get(f"/api/media/{media_id}").status_code == 200,
+   "remplacement : ancien média non supprimé prématurément")
 
 # --- ancienne URL figée en base : la sérialisation la répare à la volée
 db = SessionLocal()

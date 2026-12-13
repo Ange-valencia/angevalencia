@@ -13,6 +13,7 @@ publique (en-têtes `X-Forwarded-*` de Caddy, ou `PUBLIC_BASE_URL`), ce qui
 corrige aussi les anciennes URLs absolues `http://…` déjà en base.
 """
 import re
+import os
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
@@ -214,24 +215,39 @@ def store_uploaded_image(db: Session, file: UploadFile) -> Media:
             400,
             "Fichier image illisible ou corrompu. Réessayez avec une autre photo.")
 
-    media = Media(mimetype="image/jpeg", data=b"", storage_path=None)
+    media = Media(
+        mimetype="image/jpeg", data=b"", storage_path=None,
+        original_mimetype=(probe.format and Image.MIME.get(probe.format)) or file.content_type or "application/octet-stream",
+        original_data=None,
+    )
     db.add(media)
     db.flush()  # obtient l'id pour le chemin de stockage
 
     root = _storage_root()
     if root is not None:
         try:
-            rel = f"{media.id}/original.jpg"
-            target = root / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(processed)
-            media.storage_path = rel
+            folder = root / str(media.id)
+            folder.mkdir(parents=True, exist_ok=True)
+            optimized_rel = f"{media.id}/optimized.jpg"
+            source_ext = (probe.format or "bin").lower()
+            original_rel = f"{media.id}/source.{source_ext}"
+            # Write temporary siblings and atomically rename so GET never sees
+            # a partial image if the process stops during an upload.
+            for rel, content in ((optimized_rel, processed), (original_rel, raw)):
+                target = root / rel
+                temp = target.with_name(target.name + ".tmp")
+                temp.write_bytes(content)
+                os.replace(temp, target)
+            media.storage_path = optimized_rel
+            media.original_storage_path = original_rel
             media.data = b""
         except OSError:
             media.storage_path = None
             media.data = processed
+            media.original_data = raw
     else:
         media.data = processed
+        media.original_data = raw
     db.flush()
     return media
 
@@ -287,7 +303,7 @@ def upload_media(
 @router.get("/media/{media_id}")
 def get_media(media_id: int, variant: str | None = None,
               db: Session = Depends(get_db)):
-    """Sert l'image (publique). `?variant=thumb|card` pour une miniature."""
+    """Sert l'image optimisée, sa source (`variant=original`) ou miniature."""
     media = db.get(Media, media_id)
     if media is None:
         raise HTTPException(404, "Image introuvable")
@@ -300,6 +316,21 @@ def get_media(media_id: int, variant: str | None = None,
                           else "public, max-age=86400"),
     }
     if variant is not None:
+        if variant == "original":
+            original = media.original_data
+            if media.original_storage_path:
+                try:
+                    original = (Path(settings.media_storage_dir)
+                                / media.original_storage_path).read_bytes()
+                except OSError:
+                    original = None
+            if not original:
+                raise HTTPException(404, "Fichier original introuvable")
+            return Response(
+                content=original,
+                media_type=media.original_mimetype or "application/octet-stream",
+                headers=cache_headers,
+            )
         width = VARIANT_WIDTHS.get(variant)
         if width is None:
             raise HTTPException(400, "Variante d'image inconnue")
