@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -33,6 +34,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   final _commentCtrl = TextEditingController();
   bool _submitting = false;
   Timer? _snackTimer;
+  int _galleryPage = 0;
 
   @override
   void initState() {
@@ -53,12 +55,15 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> _loadReviews() async {
     final api = context.read<ApiClient>();
     try {
-      final reviews = (await api.get('/reviews/products/${widget.product.id}') as List)
-          .map((r) => ProductReview.fromJson(r))
-          .toList();
+      final reviews =
+          (await api.get('/reviews/products/${widget.product.id}') as List)
+              .map((r) => ProductReview.fromJson(r))
+              .toList();
       Map<String, dynamic>? mine;
       try {
-        mine = await api.get('/reviews/my/${widget.product.id}') as Map<String, dynamic>;
+        mine =
+            await api.get('/reviews/my/${widget.product.id}')
+                as Map<String, dynamic>;
       } catch (_) {
         mine = null;
       }
@@ -67,7 +72,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         _reviews = reviews;
         _eligible = mine?['eligible'] == true;
         final mineReview = mine?['review'];
-        _myReview = mineReview != null ? ProductReview.fromJson(mineReview) : null;
+        _myReview =
+            mineReview != null ? ProductReview.fromJson(mineReview) : null;
         _reviewsError = null;
         if (_myReview != null) {
           _formRating = _myReview!.rating;
@@ -85,26 +91,38 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _submitReview() async {
     if (_formRating == 0) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Choisissez une note (1 à 5 étoiles)')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Choisissez une note (1 à 5 étoiles)')),
+      );
       return;
     }
     setState(() => _submitting = true);
     try {
       final created =
-          await context.read<ApiClient>().post('/reviews', body: {
-        'product_id': widget.product.id,
-        'rating': _formRating,
-        'comment': _commentCtrl.text.trim().isEmpty ? null : _commentCtrl.text.trim(),
-      }) as Map<String, dynamic>;
+          await context.read<ApiClient>().post(
+                '/reviews',
+                body: {
+                  'product_id': widget.product.id,
+                  'rating': _formRating,
+                  'comment':
+                      _commentCtrl.text.trim().isEmpty
+                          ? null
+                          : _commentCtrl.text.trim(),
+                },
+              )
+              as Map<String, dynamic>;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Merci pour votre avis !')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Merci pour votre avis !')));
       // recharge la liste + met à jour mon avis (recalcule aussi la moyenne affichée)
-      final reviews = (await context.read<ApiClient>()
-              .get('/reviews/products/${widget.product.id}') as List)
-          .map((r) => ProductReview.fromJson(r))
-          .toList();
+      final reviews =
+          (await context.read<ApiClient>().get(
+                    '/reviews/products/${widget.product.id}',
+                  )
+                  as List)
+              .map((r) => ProductReview.fromJson(r))
+              .toList();
       if (!mounted) return;
       setState(() {
         _reviews = reviews;
@@ -114,16 +132,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       if (!mounted) return;
       if (e.statusCode == 403) {
         setState(() => _eligible = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       } else {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -142,16 +161,20 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _askAboutProduct() async {
     try {
-      final created = await context
-          .read<ChatProvider>()
-          .createConversation(productId: widget.product.id);
+      final created = await context.read<ChatProvider>().createConversation(
+        productId: widget.product.id,
+      );
       if (!mounted || created == null) return;
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => SupportChatScreen(conversationId: created.id)));
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SupportChatScreen(conversationId: created.id),
+        ),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
@@ -171,48 +194,73 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(product.name,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                Text(
+                  product.name,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     if (product.hasDiscount) ...[
-                      Text(formatXof(product.priceXof),
-                          style: const TextStyle(
-                              fontSize: 15,
-                              color: AppColors.textMuted,
-                              decoration: TextDecoration.lineThrough)),
+                      Text(
+                        formatXof(product.priceXof),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: AppColors.textMuted,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
                       const SizedBox(width: 8),
                     ],
-                    Text(formatXof(product.priceEligible),
-                        style: const TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.orangeDark)),
+                    Text(
+                      formatXof(product.priceEligible),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.orangeDark,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
                 _RatingSummary(average: _average, count: _reviewCount),
                 const SizedBox(height: 12),
-                const Text('Description',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const Text(
+                  'Description',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 6),
-                Text(product.description ?? 'Aucune description fournie.',
-                    style: const TextStyle(
-                        fontSize: 15, color: AppColors.textPrimary, height: 1.5)),
+                Text(
+                  product.description ?? 'Aucune description fournie.',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: AppColors.textPrimary,
+                    height: 1.5,
+                  ),
+                ),
                 const SizedBox(height: 20),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AppColors.orange.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.orange.withValues(alpha: 0.35)),
+                    border: Border.all(
+                      color: AppColors.orange.withValues(alpha: 0.35),
+                    ),
                   ),
                   child: Text(
                     'Livraison estimée : ${product.deliveryDelayText}.\n'
                     'Le colis arrive en compagnie de transport, vous le récupérez après '
                     'paiement des frais de transport.',
-                    style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -223,33 +271,44 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 if (product.sizes.isNotEmpty) ...[
                   const SizedBox(height: 20),
-                  const Text('Tailles disponibles',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text(
+                    'Tailles disponibles',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
-                    children: product.sizes
-                        .map((s) => ChoiceChip(
-                              label: Text(s.label),
-                              selected: _selectedSize == s.label,
-                              onSelected: (_) => setState(() => _selectedSize = s.label),
-                            ))
-                        .toList(),
+                    children:
+                        product.sizes
+                            .map(
+                              (s) => ChoiceChip(
+                                label: Text(s.label),
+                                selected: _selectedSize == s.label,
+                                onSelected:
+                                    (_) =>
+                                        setState(() => _selectedSize = s.label),
+                              ),
+                            )
+                            .toList(),
                   ),
                 ],
                 if (product.colors.isNotEmpty) ...[
                   const SizedBox(height: 20),
-                  const Text('Choisir les couleurs et quantités',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text(
+                    'Choisir les couleurs et quantités',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 8),
-                  for (final c in product.colors)
-                    _colorQtyRow(c.label),
+                  for (final c in product.colors) _colorQtyRow(c.label),
                   if (_colorQty.values.any((q) => q > 0)) ...[
                     const SizedBox(height: 6),
                     Text(
                       '${_colorQty.values.where((q) => q > 0).fold(0, (s, q) => s + q)} '
                       'article(s) seront ajoutés au panier',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ],
@@ -303,51 +362,77 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         },
       ),
       bottomNavigationBar: SafeArea(
-        child: CenteredWidth(
-          maxWidth: 1240,
-          expandHeight: false,
-          child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton(
-            onPressed: () {
-              if (widget.product.sizes.isNotEmpty && _selectedSize == null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Choisissez une taille d\'abord')));
-                return;
-              }
-              if (widget.product.colors.isNotEmpty &&
-                  !_colorQty.values.any((q) => q > 0)) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Choisissez au moins une couleur')));
-                return;
-              }
-              if (widget.product.colors.isNotEmpty) {
-                cart.addMultiple(product, _colorQty, sizeLabel: _selectedSize);
-                _colorQty.updateAll((_, _) => 0);
-              } else {
-                cart.add(product, quantity: 1, sizeLabel: _selectedSize);
-              }
-              final messenger = ScaffoldMessenger.of(context);
-              messenger
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                  content: Text(
-                    widget.product.colors.isNotEmpty
-                        ? 'Couleurs ajoutées au panier'
-                        : 'Produit ajouté au panier',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 2),
-                  backgroundColor: AppColors.orange,
-                ));
-              _snackTimer?.cancel();
-              _snackTimer = Timer(const Duration(seconds: 2), () {
-                messenger.hideCurrentSnackBar();
-              });
-            },
-            child: const Text('Ajouter au panier'),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: AppColors.beigeDark)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x12000000),
+                blurRadius: 14,
+                offset: Offset(0, -4),
+              ),
+            ],
           ),
+          child: CenteredWidth(
+            maxWidth: 1240,
+            expandHeight: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: FilledButton(
+                onPressed: () {
+                  if (widget.product.sizes.isNotEmpty &&
+                      _selectedSize == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Choisissez une taille d\'abord'),
+                      ),
+                    );
+                    return;
+                  }
+                  if (widget.product.colors.isNotEmpty &&
+                      !_colorQty.values.any((q) => q > 0)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Choisissez au moins une couleur'),
+                      ),
+                    );
+                    return;
+                  }
+                  if (widget.product.colors.isNotEmpty) {
+                    cart.addMultiple(
+                      product,
+                      _colorQty,
+                      sizeLabel: _selectedSize,
+                    );
+                    _colorQty.updateAll((_, _) => 0);
+                  } else {
+                    cart.add(product, quantity: 1, sizeLabel: _selectedSize);
+                  }
+                  final messenger = ScaffoldMessenger.of(context);
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          widget.product.colors.isNotEmpty
+                              ? 'Couleurs ajoutées au panier'
+                              : 'Produit ajouté au panier',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                        backgroundColor: AppColors.orange,
+                      ),
+                    );
+                  _snackTimer?.cancel();
+                  _snackTimer = Timer(const Duration(seconds: 2), () {
+                    messenger.hideCurrentSnackBar();
+                  });
+                },
+                child: const Text('Ajouter au panier'),
+              ),
+            ),
           ),
         ),
       ),
@@ -360,30 +445,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: qty > 0 ? AppColors.orange.withValues(alpha: 0.06) : Colors.transparent,
+        color:
+            qty > 0
+                ? AppColors.orange.withValues(alpha: 0.06)
+                : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-            color: qty > 0 ? AppColors.orange : AppColors.beigeDark),
+          color: qty > 0 ? AppColors.orange : AppColors.beigeDark,
+        ),
       ),
       child: Row(
         children: [
           Expanded(
-            child: Text(color,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(
+              color,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
           IconButton(
             iconSize: 22,
             padding: EdgeInsets.zero,
             icon: const Icon(Icons.remove_circle_outline),
-            onPressed: qty == 0
-                ? null
-                : () => setState(() => _colorQty[color] = qty - 1),
+            onPressed:
+                qty == 0
+                    ? null
+                    : () => setState(() => _colorQty[color] = qty - 1),
           ),
           SizedBox(
             width: 28,
-            child: Text('$qty',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+            child: Text(
+              '$qty',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
           IconButton(
             iconSize: 22,
@@ -398,21 +492,108 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Widget _gallery(Product product, {double height = 260}) {
     if (product.images.isEmpty) {
-      return Container(
-        height: height,
-        color: AppColors.beigeDark.withValues(alpha: 0.4),
-        child: const Icon(Icons.image_outlined, size: 72, color: AppColors.textMuted),
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: AppColors.beige,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: const Icon(
+            Icons.image_outlined,
+            size: 72,
+            color: AppColors.textMuted,
+          ),
+        ),
       );
     }
-    return SizedBox(
-      height: height,
-      child: PageView.builder(
-        itemCount: product.images.length,
-        itemBuilder: (context, index) => Image.network(
-          product.images[index],
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const Icon(Icons.image_outlined,
-              size: 72, color: AppColors.textMuted),
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              PageView.builder(
+                itemCount: product.images.length,
+                onPageChanged: (page) => setState(() => _galleryPage = page),
+                itemBuilder:
+                    (context, index) => CachedNetworkImage(
+                      imageUrl: product.images[index],
+                      fit: BoxFit.cover,
+                      memCacheWidth: 1200,
+                      placeholder:
+                          (_, _) => const ColoredBox(
+                            color: AppColors.beige,
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                      errorWidget:
+                          (_, _, _) => const ColoredBox(
+                            color: AppColors.beige,
+                            child: Center(
+                              child: Icon(
+                                Icons.image_outlined,
+                                size: 64,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ),
+                    ),
+              ),
+              if (product.images.length > 1)
+                Positioned(
+                  bottom: 14,
+                  left: 0,
+                  right: 0,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(product.images.length, (index) {
+                      final selected = _galleryPage == index;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        width: selected ? 20 : 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color:
+                              selected
+                                  ? AppColors.orange
+                                  : Colors.white.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              Positioned(
+                right: 12,
+                top: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.52),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '${_galleryPage + 1}/${product.images.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -421,7 +602,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
 /// Étoiles affichées (note de 1 à 5, arrondie au demi le plus proche).
 class _Stars extends StatelessWidget {
-  const _Stars({required this.rating, this.size = 18, this.onTap, this.tappable = false});
+  const _Stars({
+    required this.rating,
+    this.size = 18,
+    this.onTap,
+    this.tappable = false,
+  });
 
   final double rating;
   final double size;
@@ -441,8 +627,8 @@ class _Stars extends StatelessWidget {
             half
                 ? Icons.star_half
                 : filled
-                    ? Icons.star
-                    : Icons.star_border,
+                ? Icons.star
+                : Icons.star_border,
             size: size,
             color: filled || half ? AppColors.orangeDark : AppColors.textMuted,
           ),
@@ -462,20 +648,29 @@ class _RatingSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (count == 0) {
-      return const Text('Aucun avis',
-          style: TextStyle(fontSize: 13, color: AppColors.textMuted));
+      return const Text(
+        'Aucun avis',
+        style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+      );
     }
     final a = average.toDouble();
     return Row(
       children: [
         _Stars(rating: a, size: 16),
         const SizedBox(width: 6),
-        Text(a.toStringAsFixed(1),
-            style: const TextStyle(
-                fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+        Text(
+          a.toStringAsFixed(1),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
+        ),
         const SizedBox(width: 6),
-        Text(count == 1 ? '(1 avis)' : '($count avis)',
-            style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+        Text(
+          count == 1 ? '(1 avis)' : '($count avis)',
+          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+        ),
       ],
     );
   }
@@ -526,23 +721,36 @@ class _ReviewSection extends StatelessWidget {
       children: [
         const Divider(color: AppColors.beigeDark),
         const SizedBox(height: 16),
-        const Text('Avis clients',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+        const Text(
+          'Avis clients',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+          ),
+        ),
         const SizedBox(height: 12),
         if (error != null)
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Impossible de charger les avis.',
-                  style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+              Text(
+                'Impossible de charger les avis.',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textMuted,
+                ),
+              ),
               TextButton(onPressed: onRetry, child: const Text('Réessayer')),
             ],
           )
         else if (reviews.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('Aucun avis pour le moment. Soyez le premier !',
-                style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
+            child: Text(
+              'Aucun avis pour le moment. Soyez le premier !',
+              style: TextStyle(fontSize: 14, color: AppColors.textMuted),
+            ),
           )
         else ...[
           _RatingSummary(average: average, count: count),
@@ -560,11 +768,22 @@ class _ReviewSection extends StatelessWidget {
                 children: [
                   _Stars(rating: r.rating.toDouble(), size: 15),
                   const SizedBox(height: 6),
-                  Text(r.comment?.isNotEmpty == true ? r.comment! : '',
-                      style: const TextStyle(fontSize: 14, color: AppColors.textPrimary, height: 1.4)),
+                  Text(
+                    r.comment?.isNotEmpty == true ? r.comment! : '',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textPrimary,
+                      height: 1.4,
+                    ),
+                  ),
                   const SizedBox(height: 4),
-                  Text('${r.userName}${r.createdAt != null ? ' • ${_date(r.createdAt)}' : ''}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  Text(
+                    '${r.userName}${r.createdAt != null ? ' • ${_date(r.createdAt)}' : ''}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -581,7 +800,11 @@ class _ReviewSection extends StatelessWidget {
             child: const Text(
               'Vous pourrez laisser un avis après avoir acheté et reçu ce produit '
               '(commande livrée).',
-              style: TextStyle(fontSize: 13, color: AppColors.textMuted, height: 1.4),
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+                height: 1.4,
+              ),
             ),
           )
         else
@@ -591,15 +814,27 @@ class _ReviewSection extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColors.beigeDark.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.orange.withValues(alpha: 0.3)),
+              border: Border.all(
+                color: AppColors.orange.withValues(alpha: 0.3),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(myReview == null ? 'Votre avis' : 'Modifier mon avis',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text(
+                  myReview == null ? 'Votre avis' : 'Modifier mon avis',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                _Stars(rating: formRating.toDouble(), size: 26, tappable: true, onTap: onRatingChanged),
+                _Stars(
+                  rating: formRating.toDouble(),
+                  size: 26,
+                  tappable: true,
+                  onTap: onRatingChanged,
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: commentCtrl,
@@ -609,19 +844,26 @@ class _ReviewSection extends StatelessWidget {
                   decoration: const InputDecoration(
                     hintText: 'Partagez votre expérience avec ce produit…',
                     border: OutlineInputBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(10))),
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
                     contentPadding: EdgeInsets.all(12),
                   ),
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: submitting ? null : onSubmit,
-                  child: submitting
-                      ? const SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text(myReview == null ? 'Publier mon avis' : 'Mettre à jour mon avis'),
+                  child:
+                      submitting
+                          ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : Text(
+                            myReview == null
+                                ? 'Publier mon avis'
+                                : 'Mettre à jour mon avis',
+                          ),
                 ),
               ],
             ),

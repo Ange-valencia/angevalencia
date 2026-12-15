@@ -32,6 +32,14 @@ class AppResponsive {
     return 5;
   }
 
+  /// Rapport largeur/hauteur des cartes produits selon la densité de grille.
+  static double productCardAspectRatio(double availableWidth) {
+    if (availableWidth < 620) return 0.58;
+    if (availableWidth < 900) return 0.65;
+    if (availableWidth < 1240) return 0.72;
+    return 0.78;
+  }
+
   /// Colonnes d'une grille de tuiles (dashboard / KPI).
   static int tileColumns(double availableWidth) {
     if (availableWidth < 620) return 2;
@@ -64,17 +72,19 @@ class CenteredWidth extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth.isFinite
-            ? math.min(constraints.maxWidth, maxWidth)
-            : maxWidth;
+        final width =
+            constraints.maxWidth.isFinite
+                ? math.min(constraints.maxWidth, maxWidth)
+                : maxWidth;
         return Align(
           alignment: Alignment.topCenter,
           heightFactor: expandHeight ? null : 1.0,
           child: SizedBox(
             width: width,
-            height: expandHeight && constraints.hasBoundedHeight
-                ? constraints.maxHeight
-                : null,
+            height:
+                expandHeight && constraints.hasBoundedHeight
+                    ? constraints.maxHeight
+                    : null,
             child: child,
           ),
         );

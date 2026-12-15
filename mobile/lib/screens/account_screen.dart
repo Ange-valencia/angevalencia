@@ -32,12 +32,14 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       final api = context.read<ApiClient>();
       final auth = context.read<AuthProvider>();
-      final cities = (await api.get('/transport/cities') as List)
-          .map((c) => City.fromJson(c))
-          .toList();
-      final companies = (await api.get('/transport/companies') as List)
-          .map((c) => TransportCompany.fromJson(c))
-          .toList();
+      final cities =
+          (await api.get('/transport/cities') as List)
+              .map((c) => City.fromJson(c))
+              .toList();
+      final companies =
+          (await api.get('/transport/companies') as List)
+              .map((c) => TransportCompany.fromJson(c))
+              .toList();
       setState(() {
         _cities = cities;
         _companies = companies;
@@ -46,21 +48,24 @@ class _AccountScreenState extends State<AccountScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final error = await context
-        .read<AuthProvider>()
-        .updateProfile(cityId: _cityId, preferredCompanyId: _companyId);
+    final error = await context.read<AuthProvider>().updateProfile(
+      cityId: _cityId,
+      preferredCompanyId: _companyId,
+    );
     setState(() => _saving = false);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(error ?? 'Profil mis à jour')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(error ?? 'Profil mis à jour')));
   }
 
   @override
@@ -72,92 +77,137 @@ class _AccountScreenState extends State<AccountScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Mon compte')),
       body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            children: [
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
+        children: [
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppColors.beigeLight,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.beigeDark),
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(
+                colors: [AppColors.orange, AppColors.orangeDark],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x24D95D0B),
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
+                ),
+              ],
             ),
-            child: Row(children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: AppColors.orange,
-                child: Text(
-                  (user?.fullName.isNotEmpty == true)
-                      ? user!.fullName[0].toUpperCase()
-                      : 'A',
-                  style: const TextStyle(color: Colors.white, fontSize: 22),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(user?.fullName ?? '',
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w800)),
-                    Text(user?.email ?? user?.phone ?? '',
-                        style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                  ],
-                ),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 16),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const SupportConversationsScreen())),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.beigeLight,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.beigeDark),
-              ),
-              child: Row(children: [
+            child: Row(
+              children: [
                 CircleAvatar(
-                  backgroundColor: AppColors.orange.withValues(alpha: 0.15),
-                  child: const Icon(Icons.support_agent_outlined,
-                      color: AppColors.orangeDark),
+                  radius: 28,
+                  backgroundColor: Colors.white,
+                  child: Text(
+                    (user?.fullName.isNotEmpty == true)
+                        ? user!.fullName[0].toUpperCase()
+                        : 'A',
+                    style: const TextStyle(
+                      color: AppColors.orangeDark,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
+                const SizedBox(width: 14),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Assistance Angevalencia',
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w800)),
-                      SizedBox(height: 2),
                       Text(
-                        "Discuter avec la boutique : l'assistant répond tout de suite, un administrateur peut prendre le relais.",
-                        style: TextStyle(
-                            fontSize: 12.5, color: AppColors.textMuted),
+                        user?.fullName ?? '',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                      Text(
+                        user?.email ?? user?.phone ?? '',
+                        style: const TextStyle(
+                          color: Color(0xFFFFE6D5),
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                if (chat.unreadTotal > 0)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.error,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text('${chat.unreadTotal}',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const SupportConversationsScreen(),
                   ),
-                const Icon(Icons.chevron_right, color: AppColors.textMuted),
-              ]),
+                ),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.beigeLight,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.beigeDark),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: AppColors.orange.withValues(alpha: 0.15),
+                    child: const Icon(
+                      Icons.support_agent_outlined,
+                      color: AppColors.orangeDark,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Assistance Angevalencia',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          "Discuter avec la boutique : l'assistant répond tout de suite, un administrateur peut prendre le relais.",
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (chat.unreadTotal > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.error,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${chat.unreadTotal}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -166,9 +216,12 @@ class _AccountScreenState extends State<AccountScreen> {
             initialValue: _cityId,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Choisir votre ville'),
-            items: (_cities ?? [])
-                .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                .toList(),
+            items:
+                (_cities ?? [])
+                    .map(
+                      (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    )
+                    .toList(),
             onChanged: (v) => setState(() => _cityId = v),
           ),
           const SizedBox(height: 14),
@@ -178,16 +231,20 @@ class _AccountScreenState extends State<AccountScreen> {
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Compagnie préférée'),
             hint: const Text('Aucune — choix par défaut'),
-            items: (_companies ?? [])
-                .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                .toList(),
+            items:
+                (_companies ?? [])
+                    .map(
+                      (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    )
+                    .toList(),
             onChanged: (v) => setState(() => _companyId = v),
           ),
           const SizedBox(height: 8),
           Text(
-              'Si votre compagnie préférée dessert votre ville, elle sera '
-              'pré-sélectionnée à la commande.',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            'Si votre compagnie préférée dessert votre ville, elle sera '
+            'pré-sélectionnée à la commande.',
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
           const SizedBox(height: 20),
           FilledButton.tonal(
             onPressed: _saving ? null : _save,
@@ -202,14 +259,16 @@ class _AccountScreenState extends State<AccountScreen> {
             onPressed: () => context.read<AuthProvider>().logout(),
             child: const Text('Se déconnecter'),
           ),
-            ],
+        ],
       ),
     );
   }
 
   Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Text(text,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-      );
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+    ),
+  );
 }

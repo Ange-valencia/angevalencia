@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -83,12 +84,14 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     try {
       final api = context.read<ApiClient>();
-      final categories = (await api.get('/catalog/categories') as List)
-          .map((c) => Category.fromJson(c))
-          .toList();
-      final products = (await api.get('/catalog/products') as List)
-          .map((p) => Product.fromJson(p))
-          .toList();
+      final categories =
+          (await api.get('/catalog/categories') as List)
+              .map((c) => Category.fromJson(c))
+              .toList();
+      final products =
+          (await api.get('/catalog/products') as List)
+              .map((p) => Product.fromJson(p))
+              .toList();
       if (!mounted) return;
       setState(() {
         _categories = categories;
@@ -116,34 +119,73 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final scrollable = _loading
-        ? const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 12),
-                Text('Chargement...',
-                    style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
-              ],
-            ),
-          )
-        : _error != null
+    final scrollable =
+        _loading
+            ? const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 12),
+                  Text(
+                    'Chargement...',
+                    style: TextStyle(fontSize: 14, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            )
+            : _error != null
             ? _ErrorView(message: _error!, onRetry: _load)
             : ListView(
-                padding: const EdgeInsets.only(bottom: 24),
-                children: [
-                  Builder(
-                    builder: (ctx) => _HomeHeader(
-                      products: _products,
-                      onMenu: () => Scaffold.of(ctx).openDrawer(),
-                    ),
-                  ),
-                  _FlashSection(products: _products),
-                  _SectionTitle('Produits populaires'),
-                  _PopularGrid(products: _products, all: _gridProducts),
-                ],
-              );
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                Builder(
+                  builder:
+                      (ctx) => _HomeHeader(
+                        products: _products,
+                        onMenu: () => Scaffold.of(ctx).openDrawer(),
+                      ),
+                ),
+                _EditorialBanner(
+                  product: _products.isEmpty ? null : _products.first,
+                  onTap: () {
+                    if (_products.isEmpty) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder:
+                              (_) => const ProductListScreen(
+                                title: 'Nos produits',
+                              ),
+                        ),
+                      );
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder:
+                              (_) =>
+                                  ProductDetailScreen(product: _products.first),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                _CategoryShortcuts(
+                  categories: _categories,
+                  onSelected:
+                      (category) => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ProductListScreen(category: category),
+                        ),
+                      ),
+                ),
+                _FlashSection(products: _products),
+                const _SectionTitle(
+                  'À découvrir',
+                  subtitle: 'Les trouvailles qui font parler d’elles',
+                ),
+                _PopularGrid(products: _products, all: _gridProducts),
+              ],
+            );
 
     return Scaffold(
       drawer: _CategoryDrawer(categories: _categories),
@@ -166,8 +208,7 @@ class _HomeHeader extends StatefulWidget {
   State<_HomeHeader> createState() => _HomeHeaderState();
 }
 
-class _HomeHeaderState extends State<_HomeHeader>
-    with WidgetsBindingObserver {
+class _HomeHeaderState extends State<_HomeHeader> with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   List<AppNotification> _notifications = const [];
   String _query = '';
@@ -226,9 +267,11 @@ class _HomeHeaderState extends State<_HomeHeader>
     if (q.isEmpty) return;
     _searchCtrl.clear();
     FocusScope.of(context).unfocus();
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ProductListScreen(query: q, title: 'Recherche'),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProductListScreen(query: q, title: 'Recherche'),
+      ),
+    );
   }
 
   Future<void> _loadNotifications() async {
@@ -253,65 +296,90 @@ class _HomeHeaderState extends State<_HomeHeader>
     final unread = _notifications.where((n) => !n.isRead).length;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              IconButton(
-                onPressed: widget.onMenu,
-                icon: const Icon(Icons.menu,
-                    color: AppColors.textPrimary, size: 26),
+              _HeaderAction(
+                icon: Icons.menu_rounded,
                 tooltip: 'Catégories',
+                onPressed: widget.onMenu,
               ),
+              const SizedBox(width: 12),
               Expanded(
-                child: RichText(
-                  text: const TextSpan(
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RichText(
+                      text: const TextSpan(
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.7,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Ange',
+                            style: TextStyle(color: AppColors.orange),
+                          ),
+                          TextSpan(
+                            text: 'Valencia',
+                            style: TextStyle(color: AppColors.textPrimary),
+                          ),
+                        ],
+                      ),
                     ),
-                    children: [
-                      TextSpan(
-                          text: 'Ange', style: TextStyle(color: AppColors.orange)),
-                      TextSpan(
-                          text: 'Valencia', style: TextStyle(color: AppColors.black)),
-                    ],
-                  ),
+                    const Text(
+                      'VOTRE BOUTIQUE, CHAQUE JOUR',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.05,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
+              _HeaderAction(
+                tooltip: 'Notifications',
                 onPressed: () async {
-                  await Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const NotificationsScreen(),
-                  ));
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const NotificationsScreen(),
+                    ),
+                  );
                   _loadNotifications();
                 },
-                icon: Stack(
+                child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    const Icon(Icons.notifications_none,
-                        color: AppColors.textPrimary, size: 27),
+                    const Icon(Icons.notifications_none_rounded, size: 22),
                     if (unread > 0)
                       Positioned(
-                        right: -4,
-                        top: -4,
+                        right: -6,
+                        top: -5,
                         child: Container(
-                          padding: const EdgeInsets.all(3),
-                          constraints:
-                              const BoxConstraints(minWidth: 18, minHeight: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          constraints: const BoxConstraints(
+                            minWidth: 17,
+                            minHeight: 17,
+                          ),
                           decoration: const BoxDecoration(
-                            color: AppColors.error,
+                            color: AppColors.orange,
                             shape: BoxShape.circle,
                           ),
-                          child: Text('$unread',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700)),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '$unread',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -319,25 +387,27 @@ class _HomeHeaderState extends State<_HomeHeader>
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
           TextField(
             controller: _searchCtrl,
             textInputAction: TextInputAction.search,
             onChanged: (_) => _onSearchChanged(),
             onSubmitted: _goSearch,
             decoration: InputDecoration(
-              hintText: 'Rechercher un produit, une marque...',
-              hintStyle:
-                  const TextStyle(fontSize: 14, color: AppColors.textMuted),
-              prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
-              filled: true,
-              fillColor: Colors.white,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(26),
-                borderSide: BorderSide.none,
+              hintText: 'Que recherchez-vous aujourd’hui ?',
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: AppColors.orangeDark,
               ),
+              suffixIcon:
+                  _query.isNotEmpty
+                      ? IconButton(
+                        tooltip: 'Effacer',
+                        onPressed: _searchCtrl.clear,
+                        icon: const Icon(Icons.close_rounded, size: 19),
+                      )
+                      : null,
+              isDense: true,
             ),
           ),
           if (_suggestions.isNotEmpty) ...[
@@ -350,90 +420,330 @@ class _HomeHeaderState extends State<_HomeHeader>
   }
 }
 
-/// Suggestions d'autocomplétion affichées sous la barre de recherche.
-class _SearchSuggestions extends StatelessWidget {
-  const _SearchSuggestions({required this.names, required this.onSelect});
+class _HeaderAction extends StatelessWidget {
+  const _HeaderAction({
+    required this.tooltip,
+    required this.onPressed,
+    this.icon,
+    this.child,
+  }) : assert(icon != null || child != null);
 
-  final List<String> names;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.beigeLight,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.beigeDark, width: 0.8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < names.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: AppColors.beigeDark),
-            ListTile(
-              dense: true,
-              leading:
-                  const Icon(Icons.search, size: 20, color: AppColors.textMuted),
-              title: Text(
-                names[i],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontSize: 14, color: AppColors.textPrimary),
-              ),
-              onTap: () => onSelect(names[i]),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-  class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData? icon;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cloud_off, size: 48, color: AppColors.textMuted),
-            const SizedBox(height: 12),
-            const Text('Impossible de charger le catalogue'),
-            const SizedBox(height: 4),
-            Text(message, textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('Réessayer')),
-          ],
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: const BorderSide(color: AppColors.beigeDark),
+        ),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(15),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(child: child ?? Icon(icon, size: 22)),
+          ),
         ),
       ),
     );
   }
 }
 
+/// Bandeau éditorial : photo issue du catalogue et entrée directe vers sa fiche.
+class _EditorialBanner extends StatelessWidget {
+  const _EditorialBanner({required this.product, required this.onTap});
+
+  final Product? product;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final imageUrl =
+        product == null || product!.images.isEmpty
+            ? null
+            : product!.thumbImages.isNotEmpty
+            ? product!.thumbImages.first
+            : product!.images.first;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+      child: Material(
+        color: AppColors.orangeDark,
+        borderRadius: BorderRadius.circular(26),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 184,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFF47721), Color(0xFFDB5E0B)],
+                    ),
+                  ),
+                ),
+                if (imageUrl != null)
+                  Positioned.fill(
+                    left: MediaQuery.sizeOf(context).width * 0.22,
+                    child: CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 640,
+                      maxWidthDiskCache: 960,
+                      errorWidget: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          AppColors.orangeDark.withValues(alpha: 0.98),
+                          AppColors.orangeDark.withValues(alpha: 0.88),
+                          AppColors.orangeDark.withValues(alpha: 0.40),
+                          AppColors.orangeDark.withValues(alpha: 0.10),
+                        ],
+                        stops: const [0, 0.43, 0.72, 1],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: -42,
+                  top: -68,
+                  child: Container(
+                    width: 190,
+                    height: 190,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 26,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 245),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text(
+                            'SÉLECTION ANGEVALENCIA',
+                            style: TextStyle(
+                              color: Color(0xFFFFE6D5),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            product == null
+                                ? 'De belles trouvailles, chaque jour.'
+                                : 'Le coup de cœur du jour.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              height: 1.12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.45,
+                            ),
+                          ),
+                          if (product != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              product!.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Explorer',
+                                  style: TextStyle(
+                                    color: AppColors.orangeDark,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SizedBox(width: 6),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  color: AppColors.orangeDark,
+                                  size: 15,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryShortcuts extends StatelessWidget {
+  const _CategoryShortcuts({
+    required this.categories,
+    required this.onSelected,
+  });
+
+  final List<Category> categories;
+  final ValueChanged<Category> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    if (categories.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 11),
+          child: Text(
+            'Parcourir les catégories',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+        SizedBox(
+          height: 90,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            scrollDirection: Axis.horizontal,
+            itemCount: categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 11),
+            itemBuilder: (context, index) {
+              final category = categories[index];
+              return SizedBox(
+                width: 76,
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(17),
+                  child: InkWell(
+                    onTap: () => onSelected(category),
+                    borderRadius: BorderRadius.circular(17),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            color: AppColors.orangeSoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            _categoryIcon(category.icon),
+                            color: AppColors.orangeDark,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            category.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+}
+
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
+  const _SectionTitle(this.title, {this.subtitle});
 
   final String title;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 12, 10),
-      child: Text(title,
-          style: const TextStyle(
-              fontSize: 17,
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 21,
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary)),
+              letterSpacing: -0.45,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 3),
+            Text(
+              subtitle!,
+              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -466,6 +776,84 @@ IconData _categoryIcon(String? icon) {
   }
 }
 
+/// Suggestions d'autocomplétion affichées sous la barre de recherche.
+class _SearchSuggestions extends StatelessWidget {
+  const _SearchSuggestions({required this.names, required this.onSelect});
+
+  final List<String> names;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.beigeDark),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < names.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.beigeDark),
+            ListTile(
+              dense: true,
+              leading: const Icon(
+                Icons.search,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+              title: Text(
+                names[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              onTap: () => onSelect(names[i]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  const _ErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, size: 48, color: AppColors.textMuted),
+            const SizedBox(height: 12),
+            const Text('Impossible de charger le catalogue'),
+            const SizedBox(height: 4),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: onRetry, child: const Text('Réessayer')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Tiroir latéral : catégories (avec sous-catégories) menant aux produits.
 class _CategoryDrawer extends StatelessWidget {
   const _CategoryDrawer({required this.categories});
@@ -481,22 +869,31 @@ class _CategoryDrawer extends StatelessWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-              color: AppColors.black,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(bottom: BorderSide(color: AppColors.beigeDark)),
+              ),
               child: Row(
                 children: [
-                  const Icon(Icons.checkroom,
-                      color: AppColors.orange, size: 22),
+                  const Icon(
+                    Icons.checkroom,
+                    color: AppColors.orange,
+                    size: 22,
+                  ),
                   const SizedBox(width: 8),
                   const Expanded(
-                    child: Text('AngeValencia',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800)),
+                    child: Text(
+                      'AngeValencia',
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, color: Colors.white70),
+                    icon: const Icon(Icons.close, color: AppColors.textMuted),
                   ),
                 ],
               ),
@@ -509,8 +906,10 @@ class _CategoryDrawer extends StatelessWidget {
                   if (categories.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(16),
-                      child: Text('Aucune catégorie pour le moment.',
-                          style: TextStyle(color: AppColors.textMuted)),
+                      child: Text(
+                        'Aucune catégorie pour le moment.',
+                        style: TextStyle(color: AppColors.textMuted),
+                      ),
                     )
                   else
                     for (final category in categories)
@@ -531,8 +930,10 @@ class _CategoryDrawer extends StatelessWidget {
 /// Une catégorie du menu : le tap ouvre les produits, la flèche déplie les
 /// sous-catégories (chacune filtre réellement ses propres produits).
 class _CategoryMenuTile extends StatefulWidget {
-  const _CategoryMenuTile(
-      {required this.category, required this.subcategories});
+  const _CategoryMenuTile({
+    required this.category,
+    required this.subcategories,
+  });
 
   final Category category;
   final List<String> subcategories;
@@ -546,13 +947,16 @@ class _CategoryMenuTileState extends State<_CategoryMenuTile> {
 
   void _open(BuildContext context, {String? title, String? subcategory}) {
     Navigator.of(context).pop();
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ProductListScreen(
-        category: widget.category,
-        subcategory: subcategory,
-        title: title ?? widget.category.name,
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder:
+            (_) => ProductListScreen(
+              category: widget.category,
+              subcategory: subcategory,
+              title: title ?? widget.category.name,
+            ),
       ),
-    ));
+    );
   }
 
   @override
@@ -562,24 +966,29 @@ class _CategoryMenuTileState extends State<_CategoryMenuTile> {
       children: [
         ListTile(
           dense: true,
-          leading: Icon(_categoryIcon(widget.category.icon),
-              color: AppColors.orangeDark),
+          leading: Icon(
+            _categoryIcon(widget.category.icon),
+            color: AppColors.orangeDark,
+          ),
           title: Text(
             widget.category.name,
             style: const TextStyle(
-                fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
-          trailing: hasSubs
-              ? IconButton(
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    color: AppColors.textMuted,
-                  ),
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                )
-              : const Icon(Icons.chevron_right, color: AppColors.textMuted),
+          trailing:
+              hasSubs
+                  ? IconButton(
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      color: AppColors.textMuted,
+                    ),
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                  )
+                  : const Icon(Icons.chevron_right, color: AppColors.textMuted),
           onTap: () => _open(context),
         ),
         if (_expanded)
@@ -587,12 +996,16 @@ class _CategoryMenuTileState extends State<_CategoryMenuTile> {
             ListTile(
               dense: true,
               contentPadding: const EdgeInsets.only(left: 56, right: 8),
-              leading:
-                  const Icon(Icons.chevron_right, color: AppColors.textMuted),
+              leading: const Icon(
+                Icons.chevron_right,
+                color: AppColors.textMuted,
+              ),
               title: Text(
                 sub,
                 style: const TextStyle(
-                    fontSize: 14, color: AppColors.textMuted),
+                  fontSize: 14,
+                  color: AppColors.textMuted,
+                ),
               ),
               onTap: () => _open(context, title: sub, subcategory: sub),
             ),
@@ -627,10 +1040,16 @@ class _FlashSectionState extends State<_FlashSection> {
     if (activeEnds.isNotEmpty) {
       _end = activeEnds.reduce((a, b) => a.isBefore(b) ? a : b);
     } else {
-      _end = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day)
-          .add(const Duration(days: 1));
+      _end = DateTime(
+        DateTime.now().year,
+        DateTime.now().month,
+        DateTime.now().day,
+      ).add(const Duration(days: 1));
     }
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => setState(() {}),
+    );
   }
 
   @override
@@ -647,9 +1066,17 @@ class _FlashSectionState extends State<_FlashSection> {
     final remaining = _end!.difference(DateTime.now());
 
     return Container(
-      margin: const EdgeInsets.only(top: 18),
-      padding: const EdgeInsets.only(top: 16, bottom: 18),
-      color: AppColors.black,
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 2),
+      padding: const EdgeInsets.only(top: 18, bottom: 18),
+      decoration: BoxDecoration(
+        color: AppColors.black,
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF28231F), Color(0xFF171513)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -658,23 +1085,29 @@ class _FlashSectionState extends State<_FlashSection> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Offres Flash',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800)),
+                const Text(
+                  'Offres Flash',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 _Countdown(
-                    remaining: remaining.isNegative ? Duration.zero : remaining),
+                  remaining: remaining.isNegative ? Duration.zero : remaining,
+                ),
               ],
             ),
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 2, 16, 10),
-            child: Text('Se termine dans',
-                style: TextStyle(color: Colors.white70, fontSize: 12)),
+            child: Text(
+              'Se termine dans',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
           ),
           SizedBox(
-            height: 192,
+            height: 228,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -687,8 +1120,13 @@ class _FlashSectionState extends State<_FlashSection> {
                   child: ProductCard(
                     product: product,
                     compact: true,
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ProductDetailScreen(product: product))),
+                    onTap:
+                        () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder:
+                                (_) => ProductDetailScreen(product: product),
+                          ),
+                        ),
                   ),
                 );
               },
@@ -712,25 +1150,29 @@ class _Countdown extends StatelessWidget {
     final s = (remaining.inSeconds % 60).toString().padLeft(2, '0');
 
     Widget unit(String value) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFF2A2419),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(value,
-              style: const TextStyle(
-                  color: Color(0xFFFFD54F),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()])),
-        );
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2419),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        value,
+        style: const TextStyle(
+          color: Color(0xFFFFD54F),
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
 
     Widget separator() => const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 3),
-          child: Text(':',
-              style: TextStyle(
-                  color: Color(0xFFFFD54F), fontWeight: FontWeight.w800)),
-        );
+      padding: EdgeInsets.symmetric(horizontal: 3),
+      child: Text(
+        ':',
+        style: TextStyle(color: Color(0xFFFFD54F), fontWeight: FontWeight.w800),
+      ),
+    );
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -749,25 +1191,37 @@ class _PopularGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = all.toList();
     return CenteredWidth(
-      maxWidth: 1240,
+      maxWidth: 1440,
       child: LayoutBuilder(
-        builder: (context, constraints) => GridView.count(
-          crossAxisCount:
-              AppResponsive.productColumns(constraints.maxWidth - 32),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.62,
-          children: shown
-              .map((p) => ProductCard(
-                    product: p,
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ProductDetailScreen(product: p))),
-                  ))
-              .toList(),
-        ),
+        builder:
+            (context, constraints) => GridView.count(
+              crossAxisCount: AppResponsive.productColumns(
+                constraints.maxWidth - 32,
+              ),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: AppResponsive.productCardAspectRatio(
+                constraints.maxWidth - 32,
+              ),
+              children:
+                  shown
+                      .map(
+                        (p) => ProductCard(
+                          product: p,
+                          onTap:
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder:
+                                      (_) => ProductDetailScreen(product: p),
+                                ),
+                              ),
+                        ),
+                      )
+                      .toList(),
+            ),
       ),
     );
   }

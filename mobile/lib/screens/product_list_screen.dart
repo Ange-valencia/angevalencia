@@ -14,8 +14,13 @@ import '../widgets/product_card.dart';
 import 'product_detail_screen.dart';
 
 class ProductListScreen extends StatefulWidget {
-  const ProductListScreen(
-      {super.key, this.category, this.subcategory, this.title, this.query});
+  const ProductListScreen({
+    super.key,
+    this.category,
+    this.subcategory,
+    this.title,
+    this.query,
+  });
 
   final Category? category;
   final String? subcategory;
@@ -92,8 +97,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
       final api = context.read<ApiClient>();
       final query = <String, dynamic>{
         if (widget.category != null) 'category_id': '${widget.category!.id}',
-        if (widget.subcategory != null &&
-            widget.subcategory!.trim().isNotEmpty)
+        if (widget.subcategory != null && widget.subcategory!.trim().isNotEmpty)
           'subcategory': widget.subcategory!.trim(),
         if (widget.query != null && widget.query!.trim().isNotEmpty)
           'q': widget.query!.trim(),
@@ -102,9 +106,11 @@ class _ProductListScreenState extends State<ProductListScreen> {
         'seed': '${CatalogSeed.value}',
       };
       final json = await api.get(
-          '/catalog/products', query: query.isEmpty ? null : query);
+        '/catalog/products',
+        query: query.isEmpty ? null : query,
+      );
       final products = (json as List).map((p) => Product.fromJson(p)).toList();
-      
+
       // Sauvegarder en cache pour rafraîchissement en arrière-plan suivant
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -136,9 +142,12 @@ class _ProductListScreenState extends State<ProductListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: Text(widget.title ??
+        title: Text(
+          widget.title ??
               widget.category?.name ??
-              (widget.query != null ? 'Résultats' : 'Produits'))),
+              (widget.query != null ? 'Résultats' : 'Produits'),
+        ),
+      ),
       body: _buildBody(),
     );
   }
@@ -149,43 +158,53 @@ class _ProductListScreenState extends State<ProductListScreen> {
     }
     if (_error != null && _products.isEmpty) {
       return Center(
-          child: Text(_error!,
-              style: const TextStyle(color: AppColors.error)));
+        child: Text(_error!, style: const TextStyle(color: AppColors.error)),
+      );
     }
     if (_products.isEmpty) {
       return Center(
-          child: Text(
-              widget.query != null
-                  ? 'Aucun résultat pour cette recherche'
-                  : 'Aucun produit dans cette catégorie'));
+        child: Text(
+          widget.query != null
+              ? 'Aucun résultat pour cette recherche'
+              : 'Aucun produit dans cette catégorie',
+        ),
+      );
     }
     // Scroll infini - tous les produits actifs s'affichent en défilant
     return RefreshIndicator(
       onRefresh: _refreshInBackground,
       child: CenteredWidth(
-        maxWidth: 1240,
+        maxWidth: 1440,
         child: LayoutBuilder(
-          builder: (context, constraints) => GridView.builder(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount:
-              AppResponsive.productColumns(constraints.maxWidth - 32),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.62,
-        ),
-        itemCount: _products.length,
-        itemBuilder: (context, index) {
-          final p = _products[index];
-          return ProductCard(
-            product: p,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => ProductDetailScreen(product: p))),
-          );
-        },
-          ),
+          builder:
+              (context, constraints) => GridView.builder(
+                controller: _scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: AppResponsive.productColumns(
+                    constraints.maxWidth - 32,
+                  ),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: AppResponsive.productCardAspectRatio(
+                    constraints.maxWidth - 32,
+                  ),
+                ),
+                itemCount: _products.length,
+                itemBuilder: (context, index) {
+                  final p = _products[index];
+                  return ProductCard(
+                    product: p,
+                    onTap:
+                        () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ProductDetailScreen(product: p),
+                          ),
+                        ),
+                  );
+                },
+              ),
         ),
       ),
     );

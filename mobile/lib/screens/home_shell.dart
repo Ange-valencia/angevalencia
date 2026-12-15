@@ -86,28 +86,34 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     Widget badgeIcon(int i, Color color) {
-      final badge = i == 2 && cart.count > 0
-          ? '${cart.count}'
-          : i == 4 && chat.unreadTotal > 0
+      final badge =
+          i == 2 && cart.count > 0
+              ? '${cart.count}'
+              : i == 4 && chat.unreadTotal > 0
               ? '${chat.unreadTotal}'
               : null;
-      return Stack(clipBehavior: Clip.none, children: [
-        Icon(icons[i], color: color),
-        if (badge != null)
-          Positioned(
-            right: -8,
-            top: -6,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                color: Colors.red,
-                shape: BoxShape.circle,
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(icons[i], color: color),
+          if (badge != null)
+            Positioned(
+              right: -8,
+              top: -6,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(
+                  color: Colors.red,
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(color: Colors.white, fontSize: 9),
+                ),
               ),
-              child: Text(badge,
-                  style: const TextStyle(color: Colors.white, fontSize: 9)),
             ),
-          ),
-      ]);
+        ],
+      );
     }
 
     final body = IndexedStack(index: _index, children: screens);
@@ -124,15 +130,17 @@ class _HomeShellState extends State<HomeShell> {
               labelType: NavigationRailLabelType.all,
               leading: const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
-                child: Icon(Icons.storefront,
-                    color: AppColors.orange, size: 28),
+                child: Icon(
+                  Icons.storefront,
+                  color: AppColors.orange,
+                  size: 28,
+                ),
               ),
               destinations: [
                 for (var i = 0; i < labels.length; i++)
                   NavigationRailDestination(
-                    icon: badgeIcon(i, AppColors.orangeDark),
-                    selectedIcon:
-                        Icon(icons[i], color: AppColors.orangeDark),
+                    icon: badgeIcon(i, AppColors.textMuted),
+                    selectedIcon: Icon(icons[i], color: AppColors.orangeDark),
                     label: Text(labels[i]),
                   ),
               ],
@@ -152,8 +160,8 @@ class _HomeShellState extends State<HomeShell> {
         destinations: [
           for (var i = 0; i < labels.length; i++)
             NavigationDestination(
-              icon: badgeIcon(i, Colors.white70),
-              selectedIcon: Icon(icons[i], color: Colors.white),
+              icon: badgeIcon(i, AppColors.textMuted),
+              selectedIcon: Icon(icons[i], color: AppColors.orangeDark),
               label: labels[i],
             ),
         ],

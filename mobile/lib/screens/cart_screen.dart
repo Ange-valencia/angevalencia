@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../providers/cart_provider.dart';
 import '../theme.dart';
@@ -17,79 +18,123 @@ class CartScreen extends StatelessWidget {
       body: Column(
         children: [
           Expanded(
-            child: cart.isEmpty
-                ? const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.shopping_cart_outlined, size: 64, color: AppColors.textMuted),
-                        SizedBox(height: 12),
-                        Text('Votre panier est vide'),
-                      ],
+            child:
+                cart.isEmpty
+                    ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.shopping_bag_outlined,
+                            size: 64,
+                            color: AppColors.orangeDark,
+                          ),
+                          SizedBox(height: 12),
+                          Text(
+                            'Votre panier est vide',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          SizedBox(height: 5),
+                          Text(
+                            'Vos coups de cœur apparaîtront ici.',
+                            style: TextStyle(color: AppColors.textMuted),
+                          ),
+                        ],
+                      ),
+                    )
+                    : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      itemCount: cart.lines.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final line = cart.lines[index];
+                        return _CartLineTile(line: line);
+                      },
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    itemCount: cart.lines.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final line = cart.lines[index];
-                      return _CartLineTile(line: line);
-                    },
-                  ),
           ),
         ],
       ),
-      bottomNavigationBar: cart.isEmpty
-          ? null
-          : SafeArea(
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Total', style: TextStyle(fontWeight: FontWeight.w700)),
-                        Text(formatXof(cart.totalXof),
+      bottomNavigationBar:
+          cart.isEmpty
+              ? null
+              : SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border(top: BorderSide(color: AppColors.beigeDark)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x10000000),
+                        blurRadius: 16,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Total',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            formatXof(cart.totalXof),
                             style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.orangeDark)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.orange,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          textStyle: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w800),
-                        ),
-                        onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) => const CheckoutScreen())),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.shopping_bag_outlined, size: 20),
-                            SizedBox(width: 8),
-                            Text('Passer la commande'),
-                          ],
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.orangeDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.orange,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onPressed:
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const CheckoutScreen(),
+                                ),
+                              ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.shopping_bag_outlined, size: 20),
+                              SizedBox(width: 8),
+                              Text('Passer la commande'),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text('Paiement OM / Wave à la commande · '
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Paiement OM / Wave à la commande · '
                         'Frais de transport payés à l\'arrivée',
-                        style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                  ],
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
     );
   }
 }
@@ -105,52 +150,82 @@ class _CartLineTile extends StatelessWidget {
     final product = line.product;
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.beigeLight,
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.beigeDark),
       ),
       child: Row(
         children: [
           Container(
-            width: 64,
-            height: 64,
+            width: 76,
+            height: 76,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              color: AppColors.beigeDark.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(14),
+              color: AppColors.beige,
             ),
-            child: product.images.isEmpty
-                ? const Icon(Icons.image_outlined, color: AppColors.textMuted)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                        product.thumbImages.isNotEmpty
-                            ? product.thumbImages.first
-                            : product.images.first,
+            child:
+                product.images.isEmpty
+                    ? const Icon(
+                      Icons.image_outlined,
+                      color: AppColors.textMuted,
+                    )
+                    : ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: CachedNetworkImage(
+                        imageUrl:
+                            product.thumbImages.isNotEmpty
+                                ? product.thumbImages.first
+                                : product.images.first,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const Icon(Icons.image_outlined)),
-                  ),
+                        placeholder:
+                            (_, _) => const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                        errorWidget:
+                            (_, _, _) => const Icon(
+                              Icons.image_outlined,
+                              color: AppColors.textMuted,
+                            ),
+                      ),
+                    ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  product.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 if (line.sizeLabel != null)
-                  Text('Taille : ${line.sizeLabel}',
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                if (line.colorLabel != null)
-                  Text('Couleur : ${line.colorLabel}',
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                const SizedBox(height: 4),
-                Text(formatXof(line.lineTotalXof),
+                  Text(
+                    'Taille : ${line.sizeLabel}',
                     style: const TextStyle(
-                        fontWeight: FontWeight.w800, color: AppColors.orangeDark)),
+                      color: AppColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                if (line.colorLabel != null)
+                  Text(
+                    'Couleur : ${line.colorLabel}',
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                Text(
+                  formatXof(line.lineTotalXof),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.orangeDark,
+                  ),
+                ),
               ],
             ),
           ),

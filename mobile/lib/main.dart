@@ -69,15 +69,16 @@ class AngeValenciaApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         navigatorKey: appNavigatorKey,
         theme: buildAngeValenciaTheme(),
-        // Grands écrans (tablette/ordinateur) : contenu centré et borné,
-        // fond beige sur les marges. Sans effet sur téléphone (< 1240 px).
-        builder: (context, child) => ColoredBox(
-          color: AppColors.beige,
-          child: CenteredWidth(
-            maxWidth: 1240,
-            child: child ?? const SizedBox(),
-          ),
-        ),
+        // Grands écrans : contenu centré et borné, avec une grille produit
+        // aérée jusqu'à cinq colonnes sans étirer les textes.
+        builder:
+            (context, child) => ColoredBox(
+              color: AppColors.beige,
+              child: CenteredWidth(
+                maxWidth: 1440,
+                child: child ?? const SizedBox(),
+              ),
+            ),
         home: Consumer<AuthProvider>(
           builder:
               (context, auth, _) => NotificationPermissionGate(
