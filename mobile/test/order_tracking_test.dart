@@ -7,13 +7,13 @@ import 'package:angevalencia/widgets/order_tracking_progress.dart';
 
 void main() {
   test('les anciens statuts sont convertis vers le suivi client', () {
-    expect(legacyTrackingStatus('commande_recue'), 'confirmee');
+    expect(legacyTrackingStatus('commande_recue'), 'attente_paiement');
     expect(legacyTrackingStatus('achat_chine'), 'preparee');
-    expect(legacyTrackingStatus('expedition'), 'remise_livreur');
-    expect(legacyTrackingStatus('en_transit'), 'en_livraison');
-    expect(legacyTrackingStatus('arrivee_ci'), 'en_livraison');
-    expect(legacyTrackingStatus('disponible_compagnie'), 'arrivee_destination');
-    expect(legacyTrackingStatus('recuperee'), 'arrivee_destination');
+    expect(legacyTrackingStatus('expedition'), 'remise_transporteur');
+    expect(legacyTrackingStatus('en_transit'), 'remise_transporteur');
+    expect(legacyTrackingStatus('arrivee_ci'), 'remise_transporteur');
+    expect(legacyTrackingStatus('disponible_compagnie'), 'disponible_agence');
+    expect(legacyTrackingStatus('recuperee'), 'retiree');
   });
 
   testWidgets('progression lisible sur petit écran sans date ni téléphone', (
@@ -32,7 +32,7 @@ void main() {
             padding: EdgeInsets.all(12),
             child: Column(
               children: [
-                OrderTrackingProgress(status: 'en_livraison'),
+                OrderTrackingProgress(status: 'remise_transporteur'),
                 SizedBox(height: 12),
                 TrackingArrivalBanner(),
               ],
@@ -47,10 +47,13 @@ void main() {
       expect(find.text(trackingLabel(step)), findsOneWidget);
     }
     expect(find.text('En cours'), findsOneWidget);
-    expect(find.text('Votre colis est arrivé à destination !'), findsOneWidget);
+    expect(
+      find.text('Votre colis est disponible à l’agence !'),
+      findsOneWidget,
+    );
     expect(
       find.text(
-        'Vous pouvez suivre les modalités de réception prévues pour votre commande.',
+        'Présentez votre reçu à la compagnie choisie. Les frais de transport se règlent directement à son agence au retrait.',
       ),
       findsOneWidget,
     );

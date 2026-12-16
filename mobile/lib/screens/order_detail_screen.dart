@@ -9,7 +9,6 @@ import '../providers/chat_provider.dart';
 import '../theme.dart';
 import 'support_chat_screen.dart';
 import '../widgets/order_tracking_progress.dart';
-import '../widgets/payment_instructions.dart';
 import '../widgets/transport_receipt.dart';
 
 class OrderDetailScreen extends StatefulWidget {
@@ -83,16 +82,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
 
   Future<void> _askAboutOrder() async {
     try {
-      final created = await context
-          .read<ChatProvider>()
-          .createConversation(orderId: widget.orderId);
+      final created = await context.read<ChatProvider>().createConversation(
+        orderId: widget.orderId,
+      );
       if (!mounted || created == null) return;
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => SupportChatScreen(conversationId: created.id)));
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SupportChatScreen(conversationId: created.id),
+        ),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
       }
     }
   }
@@ -171,17 +174,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
             TransportReceipt(order: order),
           ],
           const SizedBox(height: 16),
-          if (order.status == 'disponible_compagnie' &&
-              order.shippingFeeStatus != 'paid' &&
-              order.shippingFeeXof != null)
-            _ShippingPaymentCard(
-              order: order,
-              onPaid: () => _load(silent: true),
-            ),
-          if (order.status == 'disponible_compagnie' &&
-              order.shippingFeeStatus != 'paid' &&
-              order.shippingFeeXof != null)
-            const SizedBox(height: 16),
           _card('Articles', [
             for (final item in order.items)
               Padding(
@@ -220,22 +212,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
               ],
             ),
-            if (order.shippingFeeXof != null) ...[
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Frais de transport',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  Text(
-                    formatXof(order.shippingFeeXof!),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ],
-              ),
-            ],
           ]),
           const SizedBox(height: 14),
           _card('Paiements', [
@@ -257,7 +233,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '${payment.type == 'shipping' ? 'Frais de transport' : 'Produit'} '
+                        '${payment.type == 'shipping' ? 'Transport (historique)' : 'Produit'} '
                         '· ${payment.method == 'orange_money' ? 'Orange Money' : 'Wave'}'
                         '${payment.operatorTransactionId != null ? '\nCode : ${payment.operatorTransactionId}' : ''}',
                         style: const TextStyle(fontSize: 13),
@@ -320,146 +296,5 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       default:
         return 'En attente de validation';
     }
-  }
-}
-
-class _ShippingPaymentCard extends StatefulWidget {
-  const _ShippingPaymentCard({required this.order, required this.onPaid});
-
-  final Order order;
-  final VoidCallback onPaid;
-
-  @override
-  State<_ShippingPaymentCard> createState() => _ShippingPaymentCardState();
-}
-
-class _ShippingPaymentCardState extends State<_ShippingPaymentCard> {
-  String _method = 'orange_money';
-  PaymentConfig? _config;
-  final _txCtrl = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadConfig();
-  }
-
-  Future<void> _loadConfig() async {
-    try {
-      final api = context.read<ApiClient>();
-      final json = await api.get('/payments/config');
-      if (mounted) setState(() => _config = PaymentConfig.fromJson(json));
-    } catch (_) {
-      // La config ne bloque pas le paiement en cas d'échec réseau.
-    }
-  }
-
-  @override
-  void dispose() {
-    _txCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pay() async {
-    setState(() => _busy = true);
-    try {
-      final api = context.read<ApiClient>();
-      await api.post(
-        '/orders/${widget.order.id}/pay-shipping',
-        body: {
-          'payment_method': _method,
-          'operator_transaction_id':
-              _txCtrl.text.trim().isEmpty ? null : _txCtrl.text.trim(),
-        },
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Paiement envoyé — vérification en cours.',
-          ),
-        ),
-      );
-      widget.onPaid();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.orange.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.orange),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.local_shipping_outlined, color: AppColors.orangeDark),
-              SizedBox(width: 8),
-              Text(
-                'Colis disponible — payer les frais de transport',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Frais de transport : ${formatXof(widget.order.shippingFeeXof!)}',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'orange_money', label: Text('Orange Money')),
-              ButtonSegment(value: 'wave', label: Text('Wave')),
-            ],
-            selected: {_method},
-            onSelectionChanged: (s) => setState(() => _method = s.first),
-          ),
-          PaymentInstructions(
-            config: _config,
-            method: _method,
-            amountXof: widget.order.shippingFeeXof!,
-          ),
-          const SizedBox(height: 4),
-          TextField(
-            controller: _txCtrl,
-            textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(
-              labelText: 'Code de la transaction reçu',
-              hintText: 'Ex : 2024812345',
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _busy ? null : _pay,
-              child:
-                  _busy
-                      ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                      : const Text('Payer les frais de transport'),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

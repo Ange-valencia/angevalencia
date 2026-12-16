@@ -1,7 +1,7 @@
 # AngeValencia
 
-Marketplace single-vendeur : produits importés de Chine vendus en Côte d'Ivoire.
-Achat géré par l'équipe AngeValencia, puis récupération par le client en compagnie de transport (UTB / CTE / SBTA).
+Marketplace AngeValencia : produits disponibles en Côte d'Ivoire.
+Les clients paient le prix des produits dans l'application, puis récupèrent leur commande auprès d'une compagnie de transport locale (UTB / CTE / SBTA). Les frais de transport sont réglés directement à cette compagnie au retrait.
 
 ## Stack
 - **Backend** : FastAPI + SQLAlchemy + PostgreSQL (voir `docs/STACK.md`)

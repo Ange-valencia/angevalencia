@@ -10,8 +10,11 @@ import 'package:angevalencia/theme.dart';
 
 class _FakeApiClient extends ApiClient {
   @override
-  Future<dynamic> get(String path,
-      {Map<String, dynamic>? query, bool auth = true}) async {
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? query,
+    bool auth = true,
+  }) async {
     return <String, dynamic>{};
   }
 
@@ -22,8 +25,9 @@ class _FakeApiClient extends ApiClient {
 }
 
 void main() {
-  testWidgets('inscription compacte et lisible sur petit écran Android',
-      (tester) async {
+  testWidgets('inscription compacte et lisible sur petit écran Android', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
@@ -50,8 +54,7 @@ void main() {
     expect((phone.decoration!.prefixIcon as Text).data, '🇨🇮');
 
     await tester.enterText(find.byType(TextField).at(0), 'Client Test');
-    await tester.enterText(
-        find.byType(TextField).at(1), 'client@example.com');
+    await tester.enterText(find.byType(TextField).at(1), 'client@example.com');
     await tester.enterText(find.byType(TextField).at(2), '0000000000');
     await tester.ensureVisible(find.text('Recevoir le code'));
     await tester.pumpAndSettle();
@@ -68,7 +71,7 @@ void main() {
 
     await tester.enterText(otpFinder, '1234');
     expect(otp.controller?.text, '1234');
-    expect(find.textContaining('3 jours'), findsOneWidget);
+    expect(find.textContaining('disponibles en Côte d’Ivoire'), findsOneWidget);
     expect(find.textContaining('2 mois'), findsNothing);
     expect(find.text('07 08 09 10 11'), findsNothing);
     expect(tester.takeException(), isNull);

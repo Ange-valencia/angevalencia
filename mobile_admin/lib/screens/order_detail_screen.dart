@@ -37,10 +37,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   }
 
   Future<dynamic> _fetchRaw() => context.read<ApiClient>().get(
-        '/admin/orders/${widget.orderId}',
-        noCache: true,
-        timeout: _fetchTimeout,
-      );
+    '/admin/orders/${widget.orderId}',
+    noCache: true,
+    timeout: _fetchTimeout,
+  );
 
   Future<OrderInfo> _load() async {
     final res = await _fetchRaw();
@@ -66,8 +66,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final fingerprint = jsonEncode(res);
     if (fingerprint == _fingerprint) return;
     _fingerprint = fingerprint;
-    setState(() => _future =
-        Future.value(OrderInfo.fromJson((res as Map).cast<String, dynamic>())));
+    setState(
+      () =>
+          _future = Future.value(
+            OrderInfo.fromJson((res as Map).cast<String, dynamic>()),
+          ),
+    );
   }
 
   Future<void> _reload() {
@@ -80,22 +84,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   void _snack(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
-  Future<void> _save(
-    OrderInfo order,
-    String newStatus,
-    String? note,
-    int? shippingFee,
-  ) async {
+  Future<void> _save(OrderInfo order, String newStatus, String? note) async {
     try {
       final body = <String, dynamic>{'status': newStatus};
       if (note != null && note.isNotEmpty) body['note'] = note;
-      if (newStatus == 'disponible_compagnie') {
-        body['shipping_fee_xof'] = shippingFee;
-      }
       await context.read<ApiClient>().put(
-            '/admin/orders/${order.id}/status',
-            body: body,
-          );
+        '/admin/orders/${order.id}/status',
+        body: body,
+      );
       _reload();
     } catch (e) {
       _snack('$e');
@@ -111,9 +107,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       final body = <String, dynamic>{'status': newStatus};
       if (note != null && note.isNotEmpty) body['note'] = note;
       await context.read<ApiClient>().put(
-            '/admin/orders/${order.id}/tracking',
-            body: body,
-          );
+        '/admin/orders/${order.id}/tracking',
+        body: body,
+      );
       _reload();
       _snack('Suivi client mis à jour');
     } catch (e) {
@@ -161,9 +157,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       };
       if (note != null && note.isNotEmpty) body['note'] = note;
       await context.read<ApiClient>().put(
-            '/admin/orders/${order.id}/shipment',
-            body: body,
-          );
+        '/admin/orders/${order.id}/shipment',
+        body: body,
+      );
       _reload();
       _snack('Expédition enregistrée avec le code fourni par la compagnie');
       return true;
@@ -203,43 +199,44 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final ctrl = TextEditingController(text: message);
     final send = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Envoyer le reçu au client'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'À : ${order.user?.fullName ?? 'Client'} — wa.me/$number',
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textMuted,
-              ),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Envoyer le reçu au client'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'À : ${order.user?.fullName ?? 'Client'} — wa.me/$number',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 10,
+                  minLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Reçu de transport',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              maxLines: 10,
-              minLines: 6,
-              decoration: const InputDecoration(
-                labelText: 'Reçu de transport',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Annuler'),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Envoyer'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Envoyer'),
-          ),
-        ],
-      ),
     );
     if (send != true || !mounted) return;
     final finalMessage = ctrl.text.trim().isEmpty ? message : ctrl.text.trim();
@@ -329,7 +326,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
                 const Divider(height: 14),
                 _totalRow('Total produits', o.totalProductXof),
-                _totalRow('Frais de transport', o.shippingFeeXof),
+                if (o.shippingFeeXof != null)
+                  _totalRow(
+                    'Transport enregistré (historique)',
+                    o.shippingFeeXof,
+                  ),
               ]),
               _section('Paiements', [
                 if (o.payments.isEmpty)
@@ -347,7 +348,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${p.type == 'product' ? 'Produit' : 'Transport'} · ${p.method == 'orange_money' ? 'Orange Money' : 'Wave'}',
+                                '${p.type == 'product' ? 'Produit' : 'Transport (historique)'} · ${p.method == 'orange_money' ? 'Orange Money' : 'Wave'}',
                                 style: const TextStyle(fontSize: 13),
                               ),
                               if (p.operatorTransactionId != null)
@@ -369,15 +370,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (p.status == 'pending')
+                        if (p.status == 'pending' && p.type == 'product')
                           TextButton(
                             onPressed: () => _confirmPayment(p),
                             child: const Text('Confirmer'),
                           )
+                        else if (p.type == 'shipping')
+                          const Text(
+                            'Historique · réglé à la compagnie',
+                            style: TextStyle(fontSize: 11),
+                          )
                         else
-                          const Icon(
-                            Icons.check_circle,
-                            color: Colors.green,
+                          Icon(
+                            p.status == 'success'
+                                ? Icons.check_circle
+                                : Icons.pending_outlined,
+                            color:
+                                p.status == 'success'
+                                    ? Colors.green
+                                    : AppColors.textMuted,
                             size: 20,
                           ),
                       ],
@@ -415,8 +426,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ],
                 ShipmentEditor(
                   order: o,
-                  onSave: (companyId, pickupCode, note) =>
-                      _saveShipment(o, companyId, pickupCode, note),
+                  onSave:
+                      (companyId, pickupCode, note) =>
+                          _saveShipment(o, companyId, pickupCode, note),
                 ),
               ]),
               _section('Suivi de la commande (client)', [
@@ -485,7 +497,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                     ),
                   ),
               ]),
-              _section('Statut logistique et frais de transport', [
+              _section('Statut de commande', [
                 const Text(
                   'Section existante pour le transport et le paiement. '
                   'Le suivi client ci-dessus est indépendant.',
@@ -494,7 +506,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 const SizedBox(height: 10),
                 StatusEditor(
                   order: o,
-                  onSave: (status, note, fee) => _save(o, status, note, fee),
+                  onSave: (status, note) => _save(o, status, note),
                 ),
               ]),
               const SizedBox(height: 24),
@@ -536,33 +548,33 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   }
 
   Widget _row(IconData icon, String text) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: AppColors.textMuted),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
-          ],
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      children: [
+        Icon(icon, size: 16, color: AppColors.textMuted),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+      ],
+    ),
+  );
 
   Widget _totalRow(String label, int? amount) => Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-            Text(
-              amount != null ? formatXof(amount) : '—',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ],
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
-      );
+        Text(
+          amount != null ? formatXof(amount) : '—',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ],
+    ),
+  );
 }
 
 class _TransportReceiptPreview extends StatelessWidget {
@@ -665,11 +677,7 @@ class _TransportReceiptPreview extends StatelessWidget {
 }
 
 class ShipmentEditor extends StatefulWidget {
-  const ShipmentEditor({
-    super.key,
-    required this.order,
-    required this.onSave,
-  });
+  const ShipmentEditor({super.key, required this.order, required this.onSave});
 
   final OrderInfo order;
   final Future<bool> Function(int, String, String?) onSave;
@@ -723,33 +731,35 @@ class _ShipmentEditorState extends State<ShipmentEditor> {
       if (cityId != null) {
         final res = await api.get('/transport/cities/$cityId/companies');
         final list = ((res as Map)['companies'] as List? ?? const []);
-        companies = list
-            .map(
-              (c) => TransportCompany.fromJson(
-                (c as Map).cast<String, dynamic>(),
-              ),
-            )
-            .toList();
+        companies =
+            list
+                .map(
+                  (c) => TransportCompany.fromJson(
+                    (c as Map).cast<String, dynamic>(),
+                  ),
+                )
+                .toList();
       } else {
         final res = await api.get('/transport/companies');
-        companies = (res as List)
-            .map(
-              (c) => TransportCompany.fromJson(
-                (c as Map).cast<String, dynamic>(),
-              ),
-            )
-            .toList();
+        companies =
+            (res as List)
+                .map(
+                  (c) => TransportCompany.fromJson(
+                    (c as Map).cast<String, dynamic>(),
+                  ),
+                )
+                .toList();
       }
-      final partners = companies
-          .where((c) => _partnerNames.contains(c.name))
-          .toList()
-        ..sort((a, b) => a.priority.compareTo(b.priority));
+      final partners =
+          companies.where((c) => _partnerNames.contains(c.name)).toList()
+            ..sort((a, b) => a.priority.compareTo(b.priority));
       if (!mounted) return;
       setState(() {
         _companies = partners;
-        _companyId = partners.any((c) => c.id == widget.order.companyId)
-            ? widget.order.companyId
-            : (partners.isEmpty ? null : partners.first.id);
+        _companyId =
+            partners.any((c) => c.id == widget.order.companyId)
+                ? widget.order.companyId
+                : (partners.isEmpty ? null : partners.first.id);
         _loading = false;
         _error = null;
       });
@@ -776,11 +786,7 @@ class _ShipmentEditorState extends State<ShipmentEditor> {
     setState(() => _saving = true);
     try {
       final note = _noteCtrl.text.trim();
-      await widget.onSave(
-        companyId,
-        pickupCode,
-        note.isEmpty ? null : note,
-      );
+      await widget.onSave(companyId, pickupCode, note.isEmpty ? null : note);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -831,14 +837,12 @@ class _ShipmentEditorState extends State<ShipmentEditor> {
             labelText: 'Compagnie de transport',
             helperText: 'UTB, CTE ou SBTA — une seule compagnie par expédition',
           ),
-          items: _companies
-              .map(
-                (c) => DropdownMenuItem(
-                  value: c.id,
-                  child: Text(c.name),
-                ),
-              )
-              .toList(),
+          items:
+              _companies
+                  .map(
+                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  )
+                  .toList(),
           onChanged: (value) {
             if (value != null) setState(() => _companyId = value);
           },
@@ -903,18 +907,20 @@ class _TrackingEditorState extends State<TrackingEditor> {
   @override
   void initState() {
     super.initState();
-    _status = trackingSteps.contains(widget.order.trackingStatus)
-        ? widget.order.trackingStatus
-        : trackingSteps.first;
+    _status =
+        trackingSteps.contains(widget.order.trackingStatus)
+            ? widget.order.trackingStatus
+            : trackingSteps.first;
   }
 
   @override
   void didUpdateWidget(covariant TrackingEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.order.trackingStatus != widget.order.trackingStatus) {
-      _status = trackingSteps.contains(widget.order.trackingStatus)
-          ? widget.order.trackingStatus
-          : trackingSteps.first;
+      _status =
+          trackingSteps.contains(widget.order.trackingStatus)
+              ? widget.order.trackingStatus
+              : trackingSteps.first;
     }
   }
 
@@ -987,14 +993,15 @@ class _TrackingEditorState extends State<TrackingEditor> {
           initialValue: _status,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Corriger le statut'),
-          items: trackingSteps
-              .map(
-                (step) => DropdownMenuItem(
-                  value: step,
-                  child: Text(trackingLabel(step)),
-                ),
-              )
-              .toList(),
+          items:
+              trackingSteps
+                  .map(
+                    (step) => DropdownMenuItem(
+                      value: step,
+                      child: Text(trackingLabel(step)),
+                    ),
+                  )
+                  .toList(),
           onChanged: (value) {
             if (value != null) setState(() => _status = value);
           },
@@ -1012,9 +1019,10 @@ class _TrackingEditorState extends State<TrackingEditor> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton(
-            onPressed: _saving
-                ? null
-                : () => _run(
+            onPressed:
+                _saving
+                    ? null
+                    : () => _run(
                       () => widget.onSave(
                         _status,
                         _noteCtrl.text.trim().isEmpty
@@ -1022,13 +1030,14 @@ class _TrackingEditorState extends State<TrackingEditor> {
                             : _noteCtrl.text.trim(),
                       ),
                     ),
-            child: _saving
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Enregistrer le suivi'),
+            child:
+                _saving
+                    ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                    : const Text('Enregistrer le suivi'),
           ),
         ),
       ],
@@ -1040,7 +1049,7 @@ class StatusEditor extends StatefulWidget {
   const StatusEditor({super.key, required this.order, required this.onSave});
 
   final OrderInfo order;
-  final Future<void> Function(String status, String? note, int? fee) onSave;
+  final Future<void> Function(String status, String? note) onSave;
 
   @override
   State<StatusEditor> createState() => _StatusEditorState();
@@ -1048,7 +1057,6 @@ class StatusEditor extends StatefulWidget {
 
 class _StatusEditorState extends State<StatusEditor> {
   late String _status;
-  late final TextEditingController _feeCtrl;
   final _noteCtrl = TextEditingController();
   bool _saving = false;
   bool _sending = false;
@@ -1056,15 +1064,11 @@ class _StatusEditorState extends State<StatusEditor> {
   @override
   void initState() {
     super.initState();
-    _status = widget.order.status;
-    _feeCtrl = TextEditingController(
-      text: '${widget.order.shippingFeeXof ?? ''}',
-    );
+    _status = normalizeOrderStatus(widget.order.status);
   }
 
   @override
   void dispose() {
-    _feeCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
@@ -1097,44 +1101,45 @@ class _StatusEditorState extends State<StatusEditor> {
     final ctrl = TextEditingController(text: message);
     final send = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Envoyer sur WhatsApp'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'À : ${order.user?.fullName ?? 'Client'} — '
-              'wa.me/$number',
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textMuted,
-              ),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Envoyer sur WhatsApp'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'À : ${order.user?.fullName ?? 'Client'} — '
+                  'wa.me/$number',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 8,
+                  minLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Message',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              maxLines: 8,
-              minLines: 5,
-              decoration: const InputDecoration(
-                labelText: 'Message',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Annuler'),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuler'),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Envoyer'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Envoyer'),
-          ),
-        ],
-      ),
     );
     if (send != true || !mounted) return;
     final finalMessage = ctrl.text.trim().isEmpty ? message : ctrl.text.trim();
@@ -1145,7 +1150,8 @@ class _StatusEditorState extends State<StatusEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final requiresFee = _status == 'disponible_compagnie';
+    final requiresReceipt =
+        _status == 'remise_transporteur' || _status == 'disponible_agence';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1153,14 +1159,15 @@ class _StatusEditorState extends State<StatusEditor> {
           initialValue: _status,
           decoration: const InputDecoration(labelText: 'Changer le statut'),
           isExpanded: true,
-          items: orderStatusLabels.entries
-              .map(
-                (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
-              )
-              .toList(),
+          items:
+              orderWorkflowStatusLabels.entries
+                  .map(
+                    (e) => DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  )
+                  .toList(),
           onChanged: (v) => setState(() => _status = v ?? _status),
         ),
-        if (requiresFee) ...[
+        if (requiresReceipt) ...[
           const SizedBox(height: 10),
           if (!widget.order.hasTransportReceipt) ...[
             const Text(
@@ -1170,13 +1177,9 @@ class _StatusEditorState extends State<StatusEditor> {
             ),
             const SizedBox(height: 8),
           ],
-          TextField(
-            controller: _feeCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Frais de transport (FCFA)',
-              hintText: '3000',
-            ),
+          const Text(
+            'Le client règle les frais directement à la compagnie lors du retrait.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
         const SizedBox(height: 10),
@@ -1192,33 +1195,28 @@ class _StatusEditorState extends State<StatusEditor> {
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            onPressed: _saving
-                ? null
-                : () async {
-                    setState(() => _saving = true);
-                    final fee = int.tryParse(
-                      _feeCtrl.text.replaceAll(' ', ''),
-                    );
-                    await widget
-                        .onSave(
-                      _status,
-                      _noteCtrl.text.trim(),
-                      requiresFee ? fee : null,
+            onPressed:
+                _saving
+                    ? null
+                    : () async {
+                      setState(() => _saving = true);
+                      await widget
+                          .onSave(_status, _noteCtrl.text.trim())
+                          .whenComplete(() {
+                            if (mounted) setState(() => _saving = false);
+                          });
+                    },
+            child:
+                _saving
+                    ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                        .whenComplete(() {
-                      if (mounted) setState(() => _saving = false);
-                    });
-                  },
-            child: _saving
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text('Enregistrer le statut'),
+                    : const Text('Enregistrer le statut'),
           ),
         ),
         const SizedBox(height: 8),
@@ -1226,13 +1224,14 @@ class _StatusEditorState extends State<StatusEditor> {
           width: double.infinity,
           child: OutlinedButton.icon(
             onPressed: _sending ? null : _sendWhatsApp,
-            icon: _sending
-                ? const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.chat),
+            icon:
+                _sending
+                    ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                    : const Icon(Icons.chat),
             label: Text(
               _sending
                   ? 'Préparation…'
@@ -1265,14 +1264,16 @@ class _PaidOrderSummaryCard extends StatelessWidget {
     // Paiement produit concerné (commande payée).
     Payment? payment;
     for (final p in o.payments) {
-      if (p.type == 'product') { payment = p; break; }
+      if (p.type == 'product') {
+        payment = p;
+        break;
+      }
     }
-    payment ??= o.payments.isNotEmpty ? o.payments.first : null;
-
     final total = o.totalProductXof;
-    final received = payment == null
-        ? total
-        : (payment!.amountReceivedXof ?? payment!.amountXof);
+    final received =
+        payment == null
+            ? total
+            : (payment!.amountReceivedXof ?? payment!.amountXof);
     final mismatch = received != total;
 
     final clientName = o.user?.fullName ?? '—';
@@ -1282,26 +1283,40 @@ class _PaidOrderSummaryCard extends StatelessWidget {
     final uniqueCode = (o.uniqueCode ?? o.code).trim();
 
     final styleSmall = const TextStyle(fontSize: 12);
-    final styleBold = const TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
+    final styleBold = const TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+    );
 
     Widget row(String k, String v, {Color? color}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 1.5),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Text(k, style: styleSmall)),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(v, style: styleBold.copyWith(color: color), textAlign: TextAlign.right),
-              ),
-            ],
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(k, style: styleSmall)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              v,
+              style: styleBold.copyWith(color: color),
+              textAlign: TextAlign.right,
+            ),
           ),
-        );
+        ],
+      ),
+    );
 
     Widget title(String t) => Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 2),
-          child: Text(t, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 0.5)),
-        );
+      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      child: Text(
+        t,
+        style: const TextStyle(
+          fontWeight: FontWeight.w900,
+          fontSize: 12,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1333,7 +1348,10 @@ class _PaidOrderSummaryCard extends StatelessWidget {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    Text('${formatXof(it.unitPriceXof)} / u', style: styleSmall),
+                    Text(
+                      '${formatXof(it.unitPriceXof)} / u',
+                      style: styleSmall,
+                    ),
                     const SizedBox(width: 8),
                     Text(formatXof(it.lineTotalXof), style: styleBold),
                   ],
@@ -1341,13 +1359,24 @@ class _PaidOrderSummaryCard extends StatelessWidget {
               ),
             ),
             const Divider(height: 10),
-            row('Total de la commande', formatXof(total), color: AppColors.orangeDark),
+            row(
+              'Total de la commande',
+              formatXof(total),
+              color: AppColors.orangeDark,
+            ),
 
             // ---------------- PAIEMENT ----------------
             title('PAIEMENT'),
             row('Numéro qui a payé', payerNumber),
-            row('Montant reçu', formatXof(received), color: mismatch ? Colors.red : null),
-            row('Code transaction Wave / Orange', txCode.isEmpty ? '—' : txCode),
+            row(
+              'Montant reçu',
+              formatXof(received),
+              color: mismatch ? Colors.red : null,
+            ),
+            row(
+              'Code transaction Wave / Orange',
+              txCode.isEmpty ? '—' : txCode,
+            ),
             row('Code unique', uniqueCode, color: AppColors.orangeDark),
 
             if (mismatch)
@@ -1363,7 +1392,11 @@ class _PaidOrderSummaryCard extends StatelessWidget {
                   ),
                   child: const Text(
                     'Attention, montant différent !',
-                    style: TextStyle(color: Colors.red, fontWeight: FontWeight.w900, fontSize: 13),
+                    style: TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -1371,7 +1404,17 @@ class _PaidOrderSummaryCard extends StatelessWidget {
 
             // ---------------- ACTION ----------------
             title('ACTION'),
-            if (payment != null)
+            if (payment == null)
+              const Text(
+                'Aucun paiement produit enregistré',
+                style: TextStyle(fontSize: 12),
+              )
+            else if (payment.status != 'pending')
+              Text(
+                'Paiement produit : ${payment.status == 'success' ? 'confirmé' : payment.status}',
+                style: const TextStyle(fontSize: 12),
+              )
+            else
               Row(
                 children: [
                   Expanded(
@@ -1386,14 +1429,14 @@ class _PaidOrderSummaryCard extends StatelessWidget {
                     child: OutlinedButton.icon(
                       onPressed: () => onReject(payment!),
                       icon: const Icon(Icons.close, size: 18),
-                      style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                      ),
                       label: const Text('Refuser'),
                     ),
                   ),
                 ],
-              )
-            else
-              const Text('Aucun paiement enregistré', style: TextStyle(fontSize: 12)),
+              ),
           ],
         ),
       ),

@@ -237,10 +237,11 @@ def build_order_text(db: Session, order: Order) -> str:
         lines.append(f"Compagnie de transport : {order.company.name}.")
     if order.city is not None:
         lines.append(f"Ville de récupération : {order.city.name}.")
-    if order.tracking_status == "arrivee_destination" and order.pickup_code:
+    if order.tracking_status == "disponible_agence" and order.pickup_code:
         lines.append(
-            f"Votre colis est arrivé à destination. Code de récupération "
-            f"communiqué par la compagnie : {order.pickup_code}.")
+            f"Votre colis est disponible à l'agence. Code de récupération "
+            f"communiqué par la compagnie : {order.pickup_code}. Les frais "
+            "de transport se règlent directement à la compagnie au retrait.")
     payments = sorted(order.payments, key=lambda p: p.id)
     product_payments = [p for p in payments if p.type == "product"]
     shipping_payments = [p for p in payments if p.type == "shipping"]
@@ -253,7 +254,8 @@ def build_order_text(db: Session, order: Order) -> str:
         fee_label = ("payé" if order.shipping_fee_status == "paid"
                      else "en attente")
         lines.append(
-            f"Frais de transport : {format_xof(order.shipping_fee_xof)} ({fee_label}).")
+            f"Ancien enregistrement des frais de transport dans AngeValencia : "
+            f"{format_xof(order.shipping_fee_xof)} ({fee_label}).")
     elif shipping_payments:
         p = shipping_payments[-1]
         lines.append(
@@ -309,11 +311,12 @@ def _delivery_text(db: Session) -> str:
     return (
         f"Voici comment se passe la livraison chez AngeValencia :\n"
         f"{steps}.\n"
-        f"Le délai affiché est de {settings.default_delivery_delay} "
-        f"(sauf indication différente sur la fiche produit). Vous choisissez "
+            f"Les produits commandés sont disponibles en Côte d'Ivoire. Vous choisissez "
         f"votre compagnie de transport ({companies_txt}) selon votre ville, "
-        f"puis vous récupérez votre colis auprès d'elle avec le code qu'elle "
-        f"vous communique. Le colis est gardé "
+            f"puis AngeValencia prépare et remet le colis à cette compagnie. "
+            f"Vous récupérez votre colis à l'agence de destination avec le code "
+            f"qu'elle vous communique. Les frais de transport sont réglés "
+            f"directement auprès de la compagnie au retrait. Le colis est gardé "
         f"{settings.collection_grace_days} jours par la compagnie ; passé ce "
         f"délai sans récupération, il revient à l'entrepôt AngeValencia.\n"
         f"Vous pouvez suivre chaque étape dans « Mes commandes »."
@@ -323,10 +326,11 @@ def _delivery_text(db: Session) -> str:
 def _payment_text(db: Session) -> str:
     cfg = db.get(PaymentConfig, 1)
     lines = [
-        "Les paiements se font par Orange Money ou Wave, en deux temps : "
-        "d'abord le produit à la commande, ensuite les frais de transport "
-        "quand le colis arrive en Côte d'Ivoire. Vous saisissez le code reçu "
-        "par SMS dans l'application, et l'équipe confirme la réception."
+        "Vous payez uniquement le prix des produits dans AngeValencia avec "
+        "Orange Money ou Wave. Les produits sont déjà disponibles en Côte "
+        "d'Ivoire. Les frais de transport sont réglés séparément, directement "
+        "auprès de la compagnie UTB, CTE ou SBTA lors du retrait à l'agence "
+        "de destination. L'équipe confirme le paiement du produit."
     ]
     if cfg is not None and (cfg.orange_money_number or cfg.wave_number):
         nums = []
@@ -345,9 +349,10 @@ def _return_text() -> str:
         "Pour les colis non récupérés : la compagnie garde le colis "
         f"{settings.collection_grace_days} jours, puis il revient à l'entrepôt "
         "AngeValencia. En cas de retour accepté, le remboursement concerne le "
-        "prix du produit uniquement (les frais de transport ne sont pas "
-        "remboursables), par le même moyen de paiement que la commande "
+        "prix du produit uniquement, par le même moyen de paiement que la commande "
         "(Orange Money ou Wave), sous réserve des délais de l'opérateur.\n"
+        "Les frais de transport sont réglés directement à la compagnie selon "
+        "ses conditions.\n"
         "Si votre situation est particulière, un administrateur peut "
         "l'examiner : demandez-moi « parler à un administrateur »."
     )

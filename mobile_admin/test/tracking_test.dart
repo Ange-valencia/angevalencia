@@ -14,12 +14,13 @@ OrderInfo _order(String tracking) => OrderInfo(
 );
 
 void main() {
-  test('le statut suivant suit les cinq étapes', () {
-    expect(nextTrackingStatus('confirmee'), 'preparee');
-    expect(nextTrackingStatus('preparee'), 'remise_livreur');
-    expect(nextTrackingStatus('remise_livreur'), 'en_livraison');
-    expect(nextTrackingStatus('en_livraison'), 'arrivee_destination');
-    expect(nextTrackingStatus('arrivee_destination'), isNull);
+  test('le statut suivant suit les six étapes client', () {
+    expect(nextTrackingStatus('attente_paiement'), 'payee');
+    expect(nextTrackingStatus('payee'), 'preparee');
+    expect(nextTrackingStatus('preparee'), 'remise_transporteur');
+    expect(nextTrackingStatus('remise_transporteur'), 'disponible_agence');
+    expect(nextTrackingStatus('disponible_agence'), 'retiree');
+    expect(nextTrackingStatus('retiree'), isNull);
   });
 
   testWidgets('l admin peut faire avancer le suivi', (tester) async {
@@ -40,7 +41,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Colis préparé'), findsWidgets);
+    expect(find.text('En préparation'), findsWidgets);
     expect(find.text('Passer à l\'étape suivante'), findsOneWidget);
     await tester.tap(find.text('Passer à l\'étape suivante'));
     await tester.pumpAndSettle();
@@ -55,7 +56,7 @@ void main() {
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: TrackingEditor(
-              order: _order('arrivee_destination'),
+              order: _order('retiree'),
               onAdvance: () async {},
               onSave: (_, __) async {},
             ),

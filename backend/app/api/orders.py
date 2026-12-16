@@ -6,15 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..config import settings
 from ..core.dependencies import require_client
 from ..database import get_db
 from ..models import (City, CompanyServesCity, Notification, Order,
                        OrderItem, OrderStatusHistory, Payment, Product,
                        ProductColor, ProductSize, TransportCompany, User)
 from ..pricing import effective_price_xof
-from ..schemas import (OrderCreateIn, OrderOut, PayShippingOut,
-                       ShippingPaymentIn)
+from ..schemas import OrderCreateIn, OrderOut
 from ..tracking import set_tracking_status
 from ..robot import stock as stock_engine
 from ..robot.stock import InsufficientStock, StockError
@@ -166,9 +164,9 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
                                   note="Commande reçue, en attente de confirmation du paiement"))
         db.flush()  # order_items persistés avant la réservation de stock
 
-        # Suivi client : la commande est confirmée dès sa création, indépendamment
-        # du statut logistique historique et du paiement.
-        set_tracking_status(db, order, "confirmee", note="Commande confirmée",
+        # Le suivi indique que le paiement produit est en attente.
+        set_tracking_status(db, order, "attente_paiement",
+                            note="En attente de confirmation du paiement des produits",
                             notify=False)
 
         # ------------------------- robot intelligent de stock -----------------
@@ -206,11 +204,11 @@ def create_order(data: OrderCreateIn, user: User = Depends(require_client),
         )
         _create_notification(
             db, user.id, order.id,
-            "Commande confirmée",
-            f"Votre commande {order.code} de {total:,} FCFA est confirmée. "
-            f"Délai de livraison estimé : {settings.default_delivery_delay}. "
-            f"Récupération prévue à la compagnie {company.name}.",
-            ntype="tracking_confirmee",
+            "Commande enregistrée",
+            f"Votre paiement produit pour la commande {order.code} de {total:,} FCFA "
+            f"est en cours de vérification. Le colis sera préparé puis remis à "
+            f"{company.name} pour retrait dans votre ville.",
+            ntype="order_status",
         )
         db.commit()
     except InsufficientStock as exc:
@@ -237,14 +235,16 @@ def _robot_ttl(db: Session) -> int:
 
 
 def _confirm_product_payment(db: Session, order: Order, payment: Payment) -> None:
-    """Confirme le paiement produit sans modifier le statut logistique de la commande."""
+    """Confirme le paiement des produits et ouvre la préparation logistique."""
     payment.status = "success"
     payment.confirmed_at = datetime.now(timezone.utc)
     order.paid_at = payment.confirmed_at
+    order.status = "payee"
     db.add(OrderStatusHistory(
         order_id=order.id, status="payee",
         note=f"Paiement confirmé automatiquement (code {payment.operator_transaction_id})",
     ))
+    set_tracking_status(db, order, "payee", note="Paiement des produits confirmé")
     # commande confirmée -> convertir la réservation en vente définitive (idempotent)
     stock_engine.confirm_sale(db, order, reason="Paiement produit confirmé")
 
@@ -266,26 +266,19 @@ def order_detail(order_id: int, user: User = Depends(require_client),
     return OrderOut.model_validate(order)
 
 
-@router.post("/{order_id}/pay-shipping", response_model=PayShippingOut)
-def pay_shipping(order_id: int, data: ShippingPaymentIn,
-                 user: User = Depends(require_client), db: Session = Depends(get_db)):
-    """Paiement 2 : frais de transport, possible dès 'arrivee_ci' (D4)."""
+@router.post("/{order_id}/pay-shipping")
+def pay_shipping(order_id: int, user: User = Depends(require_client),
+                 db: Session = Depends(get_db)):
+    """Ancienne route conservée pour répondre clairement aux clients à jour."""
     order = db.get(Order, order_id)
     if order is None or order.user_id != user.id:
         raise HTTPException(404, "Commande introuvable")
-    if order.shipping_fee_xof is None:
-        raise HTTPException(400, "Les frais de transport ne sont pas encore définis")
-    if order.shipping_fee_status == "paid":
-        raise HTTPException(400, "Les frais de transport sont déjà payés")
-
-    db.add(Payment(order_id=order.id, type="shipping", method=data.payment_method,
-                   amount_xof=order.shipping_fee_xof, status="pending",
-                   operator_transaction_id=data.operator_transaction_id))
-    _create_notification(
-        db, user.id, order.id, "Paiement des frais de transport initié",
-        f"Paiement de {order.shipping_fee_xof:,} FCFA via {data.payment_method} en attente.")
-    db.commit()
-    return PayShippingOut(payment_status="pending", shipping_fee_status="pending")
+    raise HTTPException(
+        410,
+        "Les frais de transport se règlent directement auprès de la compagnie "
+        "UTB, CTE ou SBTA lors du retrait à l'agence. Aucun paiement transport "
+        "n'est collecté dans AngeValencia.",
+    )
 
 @router.post("/check-unique-code")
 def check_unique_code(data: dict, user: User = Depends(require_client), db: Session = Depends(get_db)):

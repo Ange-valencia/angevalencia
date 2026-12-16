@@ -87,7 +87,10 @@ class _AuthScreenState extends State<AuthScreen> {
       }
       _sentEmail = email;
       final ok = await auth.requestRegistrationCode(
-          fullName: name, email: email, phone: phone);
+        fullName: name,
+        email: email,
+        phone: phone,
+      );
       if (!mounted) return;
       if (ok) {
         setState(() => _codeSent = true);
@@ -120,9 +123,13 @@ class _AuthScreenState extends State<AuthScreen> {
       _snack('Saisis le code à 4 chiffres');
       return;
     }
-    final ok = _registerMode
-        ? await auth.verifyRegistrationCode(email: _sentEmail, code: code)
-        : await auth.verifyLoginCode(identifier: _sentIdentifier, code: code);
+    final ok =
+        _registerMode
+            ? await auth.verifyRegistrationCode(email: _sentEmail, code: code)
+            : await auth.verifyLoginCode(
+              identifier: _sentIdentifier,
+              code: code,
+            );
     if (!ok && mounted) {
       _snack(auth.error ?? 'Code incorrect');
     }
@@ -139,8 +146,9 @@ class _AuthScreenState extends State<AuthScreen> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -158,14 +166,20 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.directions_boat_filled,
-                      size: 64, color: AppColors.orange),
+                  const Icon(
+                    Icons.directions_boat_filled,
+                    size: 64,
+                    color: AppColors.orange,
+                  ),
                   const SizedBox(height: 8),
-                  Text('AngeValencia',
-                      textAlign: TextAlign.center,
-                      style: textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary)),
+                  Text(
+                    'AngeValencia',
+                    textAlign: TextAlign.center,
+                    style: textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                   const SizedBox(height: 28),
 
                   SegmentedButton<bool>(
@@ -206,8 +220,10 @@ class _AuthScreenState extends State<AuthScreen> {
                       keyboardType: TextInputType.phone,
                       decoration: const InputDecoration(
                         labelText: 'Numéro de téléphone',
-                        prefixIcon: Text('🇨🇮',
-                            style: TextStyle(fontSize: 20)),
+                        prefixIcon: Text(
+                          '🇨🇮',
+                          style: TextStyle(fontSize: 20),
+                        ),
                       ),
                     ),
                   ] else ...[
@@ -233,9 +249,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           textAlign: TextAlign.center,
                           maxLength: 4,
                           style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 8),
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 8,
+                          ),
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                           ],
@@ -243,7 +260,9 @@ class _AuthScreenState extends State<AuthScreen> {
                             labelText: 'Code à 4 chiffres',
                             counterText: '',
                             contentPadding: EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 14),
+                              horizontal: 12,
+                              vertical: 14,
+                            ),
                           ),
                         ),
                       ),
@@ -271,34 +290,42 @@ class _AuthScreenState extends State<AuthScreen> {
                             ? 'Saisis le code reçu par e-mail pour activer ton compte.'
                             : 'Saisis le code reçu par e-mail pour te connecter.')
                         : _registerMode
-                            ? 'Un code à 4 chiffres sera envoyé par e-mail pour '
-                                'vérifier ton adresse. Aucun mot de passe.'
-                            : 'Pas de mot de passe : un code à 4 chiffres sera '
-                                'envoyé à l\'e-mail associé à ton compte.',
+                        ? 'Un code à 4 chiffres sera envoyé par e-mail pour '
+                            'vérifier ton adresse. Aucun mot de passe.'
+                        : 'Pas de mot de passe : un code à 4 chiffres sera '
+                            'envoyé à l\'e-mail associé à ton compte.',
                     textAlign: TextAlign.center,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textMuted),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Livraison estimée à 3 jours.\n'
-                    'Récupération en compagnie de transport.',
+                    'Produits disponibles en Côte d\'Ivoire.\n'
+                    'Retrait en agence de transport de votre choix.',
                     textAlign: TextAlign.center,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textMuted),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
                   ),
                   const SizedBox(height: 20),
                   FilledButton(
                     onPressed: auth.loading ? null : _submit,
-                    child: auth.loading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : Text(_codeSent
-                            ? 'Valider le code'
-                            : 'Recevoir le code'),
+                    child:
+                        auth.loading
+                            ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                            : Text(
+                              _codeSent
+                                  ? 'Valider le code'
+                                  : 'Recevoir le code',
+                            ),
                   ),
                 ],
               ),

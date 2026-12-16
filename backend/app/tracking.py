@@ -1,4 +1,4 @@
-"""Suivi client des commandes AngeValencia (5 étapes, sans GPS).
+"""Suivi client des commandes AngeValencia (6 étapes, sans GPS).
 
 Ce module centralise les statuts, les libellés et la création des
 notifications internes. Il ne touche ni aux paiements ni au statut logistique
@@ -10,11 +10,12 @@ from .models import (Notification, Order, OrderTracking, OrderTrackingEvent,
                      User)
 
 TRACKING_STEPS = (
-    "confirmee",
+    "attente_paiement",
+    "payee",
     "preparee",
-    "remise_livreur",
-    "en_livraison",
-    "arrivee_destination",
+    "remise_transporteur",
+    "disponible_agence",
+    "retiree",
 )
 
 TRACKING_EXCEPTIONS = ("annulee", "retour_entrepot")
@@ -22,11 +23,12 @@ TRACKING_EXCEPTIONS = ("annulee", "retour_entrepot")
 VALID_TRACKING_STATUSES = set(TRACKING_STEPS) | set(TRACKING_EXCEPTIONS)
 
 TRACKING_LABELS = {
-    "confirmee": "Commande confirmée",
-    "preparee": "Colis préparé",
-    "remise_livreur": "Remis au livreur",
-    "en_livraison": "En cours de livraison",
-    "arrivee_destination": "Colis arrivé à destination",
+    "attente_paiement": "En attente de paiement",
+    "payee": "Payée",
+    "preparee": "En préparation",
+    "remise_transporteur": "Remise au transporteur",
+    "disponible_agence": "Disponible à l'agence",
+    "retiree": "Retirée",
     "annulee": "Commande annulée",
     "retour_entrepot": "Colis retourné à l'entrepôt",
 }
@@ -34,32 +36,38 @@ TRACKING_LABELS = {
 # Notifications envoyées pour les changements importants (évite le bruit
 # inutile pour « Colis préparé »).
 IMPORTANT_TRACKING_STATUSES = {
-    "confirmee",
-    "remise_livreur",
-    "en_livraison",
-    "arrivee_destination",
+    "payee",
+    "remise_transporteur",
+    "disponible_agence",
+    "retiree",
 }
 
 # Reprise des commandes existantes, sans progression inventée.
 LEGACY_TRACKING_MAP = {
-    "commande_recue": "confirmee",
+    "commande_recue": "attente_paiement",
     "achat_chine": "preparee",
-    "expedition": "remise_livreur",
-    "en_transit": "en_livraison",
-    "arrivee_ci": "en_livraison",
-    "disponible_compagnie": "arrivee_destination",
-    "recuperee": "arrivee_destination",
+    "expedition": "remise_transporteur",
+    "en_transit": "remise_transporteur",
+    "arrivee_ci": "remise_transporteur",
+    "disponible_compagnie": "disponible_agence",
+    "recuperee": "retiree",
+    "confirmee": "attente_paiement",
+    "remise_livreur": "remise_transporteur",
+    "en_livraison": "remise_transporteur",
+    "arrivee_destination": "disponible_agence",
     "retour_entrepot": "retour_entrepot",
     "annulee": "annulee",
 }
 
 
 def tracking_label(status: str | None) -> str:
-    return TRACKING_LABELS.get(status or "", status or "")
+    value = LEGACY_TRACKING_MAP.get(status or "", status or "")
+    return TRACKING_LABELS.get(value, value)
 
 
 def next_tracking_status(status: str | None) -> str | None:
-    """Étape suivante des 5 étapes, ou None à la fin / pour une exception."""
+    """Étape suivante des six étapes, ou None à la fin / pour une exception."""
+    status = LEGACY_TRACKING_MAP.get(status or "", status)
     if status not in TRACKING_STEPS:
         return TRACKING_STEPS[0]
     index = TRACKING_STEPS.index(status)
@@ -68,26 +76,29 @@ def next_tracking_status(status: str | None) -> str | None:
 
 def _tracking_notification_title(status: str) -> str:
     return {
-        "confirmee": "Commande confirmée",
-        "remise_livreur": "Colis remis au livreur",
-        "en_livraison": "Livraison en cours",
-        "arrivee_destination": "Colis arrivé à destination",
+        "payee": "Paiement confirmé",
+        "remise_transporteur": "Colis remis au transporteur",
+        "disponible_agence": "Colis disponible à l'agence",
+        "retiree": "Colis retiré",
     }.get(status, tracking_label(status))
 
 
 def _tracking_notification_body(order: Order, status: str) -> str:
     code = order.code
-    if status == "confirmee":
-        return (f"Votre commande {code} est confirmée. "
-                "Vous pouvez suivre son avancement dans l'application.")
-    if status == "remise_livreur":
-        return (f"Votre colis de la commande {code} a été remis à notre livreur.")
-    if status == "en_livraison":
-        return (f"Votre colis de la commande {code} est en cours de livraison.")
-    if status == "arrivee_destination":
-        return (f"Votre colis de la commande {code} est arrivé à destination ! "
-                "Vous pouvez suivre les modalités de réception prévues pour "
-                "votre commande.")
+    if status == "payee":
+        return (f"Le paiement des produits de la commande {code} est confirmé. "
+                "AngeValencia prépare votre colis.")
+    if status == "remise_transporteur":
+        return (f"Le colis de la commande {code} a été remis à la compagnie "
+                "de transport choisie.")
+    if status == "disponible_agence":
+        company = order.company.name if order.company is not None else "l'agence"
+        city = order.city.name if order.city is not None else "votre ville"
+        return (f"Le colis de la commande {code} est disponible à l'agence "
+                f"{company} de {city}. Les frais de transport se règlent "
+                "directement auprès de la compagnie au retrait.")
+    if status == "retiree":
+        return f"Le colis de la commande {code} a été retiré à l'agence."
     return f"Le suivi de la commande {code} a été mis à jour : {tracking_label(status)}."
 
 

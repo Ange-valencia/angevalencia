@@ -2,8 +2,8 @@
 
 # Rôles     : client, admin (accès totalement séparés)
 # Statut    : validé par défaut pour les clients
-# Commande  : commande_recue → achat_chine → expedition → en_transit →
-#             arrivee_ci → disponible_compagnie → recuperee
+# Commande  : commande_recue → payee → en_preparation →
+#             remise_transporteur → disponible_agence → retiree
 # Exceptions: retour_entrepot, annulee
 #
 # Paiement en 2 temps : payments.type = product (à la commande)
@@ -103,7 +103,7 @@ class Product(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     price_xof: Mapped[int] = mapped_column(Integer)  # prix en FCFA
-    delivery_delay_text: Mapped[str] = mapped_column(String(50), default="3 jours")
+    delivery_delay_text: Mapped[str] = mapped_column(String(50), default="À confirmer")
 
     # Offre flash / mise en avant
     is_flash_offer: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -261,21 +261,33 @@ class Order(Base, TimestampMixin):
 
     @property
     def tracking_status(self) -> str:
-        """Statut du suivi client, indépendant du statut logistique/paiement."""
+        """Statut client normalisé sans réécrire les anciens historiques."""
         if self.tracking is not None:
-            return self.tracking.status
+            old = self.tracking.status
+            if old == "confirmee":
+                return "payee" if self.paid_at is not None else "attente_paiement"
+            return {
+                "remise_livreur": "remise_transporteur",
+                "en_livraison": "remise_transporteur",
+                "arrivee_destination": "disponible_agence",
+            }.get(old, old)
         # Repli pour les bases pas encore migrées / objets non rechargés.
         return {
-            "commande_recue": "confirmee",
+            "commande_recue": "attente_paiement",
             "achat_chine": "preparee",
-            "expedition": "remise_livreur",
-            "en_transit": "en_livraison",
-            "arrivee_ci": "en_livraison",
-            "disponible_compagnie": "arrivee_destination",
-            "recuperee": "arrivee_destination",
+            "expedition": "remise_transporteur",
+            "en_transit": "remise_transporteur",
+            "arrivee_ci": "remise_transporteur",
+            "disponible_compagnie": "disponible_agence",
+            "recuperee": "retiree",
+            "payee": "payee",
+            "en_preparation": "preparee",
+            "remise_transporteur": "remise_transporteur",
+            "disponible_agence": "disponible_agence",
+            "retiree": "retiree",
             "retour_entrepot": "retour_entrepot",
             "annulee": "annulee",
-        }.get(self.status, "confirmee")
+        }.get(self.status, "attente_paiement")
 
     @property
     def tracking_history(self) -> list["OrderTrackingEvent"]:

@@ -38,11 +38,11 @@ class _OrdersScreenState extends State<OrdersScreen>
 
   Future<List<dynamic>> _fetchRaw(String? filter) async {
     final res = await context.read<ApiClient>().get(
-          '/admin/orders',
-          query: filter == null ? null : {'tracking_status': filter},
-          noCache: true,
-          timeout: _fetchTimeout,
-        );
+      '/admin/orders',
+      query: filter == null ? null : {'tracking_status': filter},
+      noCache: true,
+      timeout: _fetchTimeout,
+    );
     return res as List;
   }
 
@@ -64,8 +64,12 @@ class _OrdersScreenState extends State<OrdersScreen>
     final fingerprint = jsonEncode(res);
     if (fingerprint == _fingerprint) return;
     _fingerprint = fingerprint;
-    setState(() =>
-        _future = Future.value(res.map((o) => OrderInfo.fromJson(o)).toList()));
+    setState(
+      () =>
+          _future = Future.value(
+            res.map((o) => OrderInfo.fromJson(o)).toList(),
+          ),
+    );
   }
 
   Future<void> _reload() {
@@ -226,15 +230,17 @@ class _OrdersScreenState extends State<OrdersScreen>
 
   Color _statusColor(String status) {
     switch (status) {
-      case 'confirmee':
+      case 'attente_paiement':
         return const Color(0xFF0288D1);
+      case 'payee':
+        return AppColors.success;
       case 'preparee':
         return AppColors.orangeDark;
-      case 'remise_livreur':
+      case 'remise_transporteur':
         return AppColors.orange;
-      case 'en_livraison':
-        return const Color(0xFFEF6C00);
-      case 'arrivee_destination':
+      case 'disponible_agence':
+        return AppColors.success;
+      case 'retiree':
         return AppColors.success;
       case 'retour_entrepot':
         return const Color(0xFF6A1B9A);

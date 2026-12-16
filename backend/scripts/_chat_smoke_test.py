@@ -20,7 +20,6 @@ import app.main as main_module  # noqa: E402,F401  (create_all + bootstrap)
 from app.models import (Category, ChatRobotConfig, Order, OrderItem,  # noqa: E402
                         OrderTracking, Payment, Product, ProductColor,
                         ProductSize, ProductVariant, TransportCompany, User)
-from app.tracking import set_tracking_status  # noqa: E402
 
 client_http = TestClient(main_module.app)
 db = SessionLocal()
@@ -87,7 +86,8 @@ db.add(OrderItem(order_id=order.id, product_id=robe.id,
 db.add(Payment(order_id=order.id, type="product", method="orange_money",
                amount_xof=12500, status="success"))
 db.flush()
-set_tracking_status(db, order, "arrivee_destination", notify=False)
+# Simule une ligne historique déjà persistée avant le nouveau workflow.
+db.add(OrderTracking(order_id=order.id, status="arrivee_destination"))
 db.commit()
 admin_id, alice_id, bob_id = admin.id, alice.id, bob.id
 db.close()
@@ -144,8 +144,8 @@ ok(any("pas suivi en quantité en temps réel" in t for t in texts), "produit no
 r = client_http.post(f"/api/chat/conversations/{conv_id}/messages",
                      json={"body": "Ma commande CMD-8421, elle est où ?"}, headers=HA)
 texts = robot_texts(r.json())
-ok(any("Colis arrivé à destination" in t and "UTB-1234" in t for t in texts),
-   "suivi réel : statut + compagnie + code de récupération de SA commande")
+ok(any("disponible à l'agence" in t and "UTB-1234" in t for t in texts),
+   "suivi historique normalisé : agence + compagnie + code de récupération de SA commande")
 ok(any("confirmé" in t.lower() and "orange" not in t.lower() for t in texts), "statut du paiement produit réel indiqué")
 
 # --------------------------------------------------------------- code d'un autre client / inexistant
@@ -158,7 +158,7 @@ ok(any("ne retrouve pas cette commande" in t.lower() for t in texts), "code inco
 r = client_http.post(f"/api/chat/conversations/{conv_id}/messages",
                      json={"body": "Comment se passe la livraison ?"}, headers=HA)
 texts = robot_texts(r.json())
-ok(any("3 jours" in t and "14 jours" in t for t in texts), "FAQ livraison : délai + garde compagnie (décisions D2/D3)")
+ok(any("Côte d'Ivoire" in t and "transport" in t.lower() for t in texts), "FAQ livraison : stock local et frais transport réglés au transporteur")
 
 # --------------------------------------------------------------- garde-fous d'accès
 r = client_http.get(f"/api/chat/conversations/{conv_id}/messages", headers=HB)

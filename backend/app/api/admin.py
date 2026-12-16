@@ -5,12 +5,13 @@ Protégé par require_admin : aucun client ne peut y accéder.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..core.dependencies import require_admin
 from ..core.security import create_access_token, hash_password, verify_password
 from ..database import get_db
-from ..models import (Category, CompanyServesCity, Notification, Order,
+from ..models import (Category, City, CompanyServesCity, Notification, Order,
                       OrderItem, OrderStatusHistory, OrderTracking, Payment,
                       PaymentConfig, PinResetRequest, Product, ProductColor,
                       ProductImage, ProductSize, TransportCompany, User)
@@ -18,7 +19,8 @@ from ..schemas import (AdminLoginIn, AdminOrderOut, AdminPasswordChangeIn,
                        AdminProfileUpdateIn, AuthOut, CategoryIn, CategoryOut,
                        OrderOut, OrderStatusUpdateIn, OrderTrackingUpdateIn,
                        PaymentConfigOut, PaymentConfigUpdateIn, PinResetRequestOut,
-                       ProductIn, ProductOut, ShipmentIn, UserOut)
+                       ProductIn, ProductOut, ShipmentIn, TransportNetworkUpdateIn,
+                       UserOut)
 from ..shipping import PARTNER_COMPANY_NAMES, normalize_pickup_code
 from ..subcategories import subcategories_of
 from ..tracking import TRACKING_STEPS, set_tracking_status
@@ -31,6 +33,7 @@ router = APIRouter()
 VALID_LIVRAISON_STATUSES = {
     "commande_recue", "achat_chine", "expedition", "en_transit",
     "arrivee_ci", "disponible_compagnie", "recuperee", "retour_entrepot", "annulee",
+    "payee", "en_preparation", "remise_transporteur", "disponible_agence", "retiree",
 }
 
 
@@ -109,6 +112,76 @@ def admin_update_profile(data: AdminProfileUpdateIn, db: Session = Depends(get_d
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Liste des clients inscrits (espace admin)."""
     return db.query(User).filter(User.role == "client").order_by(User.id.desc()).all()
+
+
+def _transport_network_data(db: Session) -> dict:
+    cities = db.query(City).order_by(City.name).all()
+    companies = (db.query(TransportCompany)
+                 .filter(TransportCompany.name.in_(PARTNER_COMPANY_NAMES))
+                 .order_by(TransportCompany.priority, TransportCompany.name)
+                 .all())
+    return {
+        "cities": [{"id": city.id, "name": city.name} for city in cities],
+        "companies": [
+            {
+                "id": company.id,
+                "name": company.name,
+                "priority": company.priority,
+                "city_names": sorted(city.name for city in company.cities),
+            }
+            for company in companies
+        ],
+    }
+
+
+@router.get("/transport/network")
+def get_transport_network(db: Session = Depends(get_db),
+                          _: User = Depends(require_admin)):
+    """Réseau de destinations géré par l'administration, sans supprimer les villes historiques."""
+    return _transport_network_data(db)
+
+
+@router.put("/transport/network")
+def update_transport_network(
+    data: TransportNetworkUpdateIn,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Ajoute/retire des dessertes des compagnies partenaires. Les villes ne sont jamais effacées."""
+    seen_company_ids: set[int] = set()
+    city_by_name = {city.name.casefold(): city for city in db.query(City).all()}
+    for entry in data.companies:
+        if entry.company_id in seen_company_ids:
+            raise HTTPException(400, "Une compagnie apparaît plusieurs fois")
+        seen_company_ids.add(entry.company_id)
+        company = db.get(TransportCompany, entry.company_id)
+        if company is None or company.name not in PARTNER_COMPANY_NAMES:
+            raise HTTPException(400, "Seules UTB, CTE et SBTA peuvent être configurées")
+        if not company.is_active:
+            raise HTTPException(400, f"La compagnie {company.name} est inactive")
+
+        names: list[str] = []
+        for raw_name in entry.city_names:
+            name = " ".join(raw_name.split())
+            if not name or len(name) > 100:
+                raise HTTPException(400, "Chaque ville doit avoir un nom de 1 à 100 caractères")
+            if name.casefold() not in {value.casefold() for value in names}:
+                names.append(name)
+
+        desired_cities = []
+        for name in names:
+            city = city_by_name.get(name.casefold())
+            if city is None:
+                city = City(name=name)
+                db.add(city)
+                db.flush()
+                city_by_name[name.casefold()] = city
+            desired_cities.append(city)
+
+        company.cities = desired_cities
+
+    db.commit()
+    return _transport_network_data(db)
 
 
 # ---------------------------------------------------------------- codes oubliés (PIN)
@@ -234,7 +307,7 @@ def create_product(data: ProductIn, request: Request,
         name=data.name,
         description=data.description,
         price_xof=data.price_xof,
-        delivery_delay_text=data.delivery_delay_text or "3 jours",
+        delivery_delay_text=data.delivery_delay_text or "À confirmer",
         is_flash_offer=data.is_flash_offer,
         flash_discount_pct=data.flash_discount_pct,
         flash_ends_at=data.flash_ends_at,
@@ -279,7 +352,7 @@ def update_product(product_id: int, data: ProductIn, request: Request,
         setattr(product, key, value)
     # `delivery_delay_text` est nullable dans le schéma mais NOT NULL en base :
     # un PUT qui l'omet ne doit pas provoquer une erreur 500.
-    product.delivery_delay_text = data.delivery_delay_text or "3 jours"
+    product.delivery_delay_text = data.delivery_delay_text or "À confirmer"
     # prix d'achat + fournisseur : mis à jour uniquement si explicitement fournis
     _fields_set = data.model_fields_set
     if "purchase_price_xof" in _fields_set:
@@ -397,9 +470,24 @@ def list_orders(status: str | None = None, tracking_status: str | None = None,
     if status:
         query = query.filter(Order.status == status)
     if tracking_status:
-        query = (query.join(OrderTracking,
-                            OrderTracking.order_id == Order.id)
-                 .filter(OrderTracking.status == tracking_status))
+        legacy_tracking = {
+            "attente_paiement": and_(OrderTracking.status == "confirmee",
+                                      Order.paid_at.is_(None)),
+            "payee": and_(OrderTracking.status == "confirmee",
+                          Order.paid_at.is_not(None)),
+            "en_preparation": OrderTracking.status == "preparee",
+            "remise_transporteur": OrderTracking.status.in_(
+                ("remise_livreur", "en_livraison")),
+            "disponible_agence": OrderTracking.status == "arrivee_destination",
+            "retiree": and_(OrderTracking.status == "arrivee_destination",
+                            Order.status == "recuperee"),
+        }
+        query = query.join(OrderTracking, OrderTracking.order_id == Order.id)
+        legacy = legacy_tracking.get(tracking_status)
+        if legacy is not None:
+            query = query.filter(or_(OrderTracking.status == tracking_status, legacy))
+        else:
+            query = query.filter(OrderTracking.status == tracking_status)
     return [OrderOut.model_validate(o) for o in query.order_by(Order.id.desc()).all()]
 
 
@@ -447,13 +535,25 @@ def record_shipment(order_id: int, data: ShipmentIn,
                  "(AngeValencia n'en génère aucun)")
 
     changed = order.company_id != company.id or order.pickup_code != pickup_code
+    previous_status = order.status
+    legacy_already_handed_over = previous_status in (
+        "expedition", "en_transit", "arrivee_ci", "disponible_compagnie", "recuperee",
+    )
+    if order.paid_at is None and not legacy_already_handed_over:
+        raise HTTPException(409, "Confirmez d'abord le paiement des produits")
     order.company_id = company.id
     order.pickup_code = pickup_code
 
-    # Première expédition : le statut logistique historique avance d'un cran.
-    _was_pre_shipping = order.status in ("commande_recue", "achat_chine")
-    if _was_pre_shipping:
-        order.status = "expedition"
+    # Une nouvelle remise au transporteur n'arrive qu'après paiement confirmé.
+    _was_pre_shipping = previous_status in (
+        "commande_recue", "achat_chine", "payee", "en_preparation",
+    )
+    if previous_status not in ("disponible_compagnie", "recuperee"):
+        order.status = "remise_transporteur"
+        set_tracking_status(
+            db, order, "remise_transporteur", actor=admin,
+            note="Colis remis à la compagnie de transport choisie",
+        )
 
     note = data.note or (
         f"Expédition enregistrée — compagnie {company.name}, "
@@ -493,6 +593,15 @@ def update_order_tracking(order_id: int, data: OrderTrackingUpdateIn,
         raise HTTPException(404, "Commande introuvable")
     if data.status not in TRACKING_STEPS:
         raise HTTPException(400, "Statut de suivi invalide")
+    if data.status in ("payee", "preparee") and order.paid_at is None:
+        raise HTTPException(409, "Le suivi avance après confirmation du paiement produit")
+    if data.status in ("remise_transporteur", "disponible_agence"):
+        if not order.company_id or not normalize_pickup_code(order.pickup_code):
+            raise HTTPException(409, "Enregistrez d'abord la remise à la compagnie et son code")
+    if data.status == "retiree" and order.status not in (
+        "disponible_compagnie", "recuperee",
+    ):
+        raise HTTPException(409, "Le colis doit d'abord être disponible à l'agence")
 
     try:
         set_tracking_status(db, order, data.status, actor=admin, note=data.note)
@@ -514,35 +623,60 @@ def update_order_status(order_id: int, data: OrderStatusUpdateIn,
     if data.status not in VALID_LIVRAISON_STATUSES:
         raise HTTPException(400, "Statut de livraison invalide")
 
-    # Frais de transport : obligatoires à l'étape 'disponible_compagnie'.
-    # L'expédition (compagnie + code fourni par elle) doit déjà être enregistrée.
-    if data.status == "disponible_compagnie":
+    if data.status == "payee" and order.paid_at is None:
+        raise HTTPException(409, "Confirmez le paiement du produit dans la section Paiements")
+    if data.status == "en_preparation" and order.paid_at is None:
+        raise HTTPException(409, "La préparation commence après confirmation du paiement produit")
+
+    # La disponibilité à l'agence ne déclenche aucun paiement dans l'application.
+    if data.status in (
+        "remise_transporteur", "expedition", "disponible_compagnie", "disponible_agence",
+    ):
         if not order.company_id or not normalize_pickup_code(order.pickup_code):
             raise HTTPException(
                 400, "Enregistrez d'abord l'expédition avec la compagnie et le "
                      "code de récupération fourni par elle (section Expédition).")
-        if data.shipping_fee_xof is None:
-            raise HTTPException(400, "Les frais de transport sont requis (shipping_fee_xof)")
-        order.shipping_fee_xof = data.shipping_fee_xof
+    if data.status in ("retiree", "recuperee") and order.status not in (
+        "disponible_compagnie", "recuperee", "retiree",
+    ):
+        raise HTTPException(409, "Le colis doit d'abord être disponible à l'agence")
 
     old_status = order.status
-    order.status = data.status
+    saved_status = {
+        "disponible_agence": "disponible_compagnie",
+        "retiree": "recuperee",
+    }.get(data.status, data.status)
+    order.status = saved_status
 
-    if data.status == "recuperee" and old_status != "recuperee":
-        order.shipping_fee_status = "paid"
+    db.add(OrderStatusHistory(order_id=order.id, status=saved_status, note=data.note))
 
-    db.add(OrderStatusHistory(order_id=order.id, status=data.status, note=data.note))
+    new_tracking_status = {
+        "commande_recue": "attente_paiement",
+        "achat_chine": "preparee",
+        "payee": "payee",
+        "en_preparation": "preparee",
+        "remise_transporteur": "remise_transporteur",
+        "expedition": "remise_transporteur",
+        "en_transit": "remise_transporteur",
+        "arrivee_ci": "remise_transporteur",
+        "disponible_compagnie": "disponible_agence",
+        "disponible_agence": "disponible_agence",
+        "recuperee": "retiree",
+        "retiree": "retiree",
+    }.get(data.status)
+    if new_tracking_status is not None:
+        set_tracking_status(db, order, new_tracking_status, actor=admin, note=data.note)
 
     # Les exceptions logistiques sont aussi visibles dans le suivi client.
     # Les autres statuts historiques restent indépendants de la progression.
-    if data.status in ("annulee", "retour_entrepot"):
-        set_tracking_status(db, order, data.status, actor=admin, note=data.note)
+    if saved_status in ("annulee", "retour_entrepot"):
+        set_tracking_status(db, order, saved_status, actor=admin, note=data.note)
 
     # ------------------------- robot intelligent de stock -----------------
     try:
-        if data.status == "achat_chine" and old_status != "achat_chine":
+        if saved_status in ("achat_chine", "payee") and old_status != saved_status:
             # commande confirmée -> déduction automatique (idempotent)
-            stock_engine.confirm_sale(db, order, actor=admin, reason="Commande confirmée")
+            stock_engine.confirm_sale(db, order, actor=admin, reason="Paiement produit confirmé")
         elif data.status == "annulee" and old_status != "annulee":
             # annulation -> libération des réservations + réintégration si les biens ne sont pas partis
             stock_engine.cancel_order(db, order, actor=admin, reason=data.note or "Commande annulée",
@@ -578,13 +712,16 @@ def _confirm_payment(db: Session, payment: Payment, operator_transaction_id: str
 
 def _notify_order_status(db: Session, order: Order, admin: User) -> None:
     labels = {
-        "commande_recue": "Commande reçue",
-        "achat_chine": "Achat effectué en Chine",
-        "expedition": "Colis expédié",
-        "en_transit": "En transit",
-        "arrivee_ci": "Arrivé en Côte d'Ivoire",
-        "disponible_compagnie": "Disponible en compagnie de transport",
-        "recuperee": "Colis récupéré",
+        "commande_recue": "En attente de paiement",
+        "payee": "Payée",
+        "achat_chine": "En préparation",
+        "en_preparation": "En préparation",
+        "remise_transporteur": "Remise au transporteur",
+        "expedition": "Remise au transporteur",
+        "en_transit": "Remise au transporteur",
+        "arrivee_ci": "Remise au transporteur",
+        "disponible_compagnie": "Disponible à l'agence",
+        "recuperee": "Retirée",
         "retour_entrepot": "Colis retourné à l'entrepôt",
         "annulee": "Commande annulée",
     }
@@ -596,9 +733,8 @@ def _notify_order_status(db: Session, order: Order, admin: User) -> None:
             parts.append(f"Compagnie : {order.company.name}.")
         if normalize_pickup_code(order.pickup_code):
             parts.append(f"Code de récupération : {order.pickup_code}.")
-        if order.shipping_fee_xof:
-            parts.append(
-                f"Frais de transport à payer : {order.shipping_fee_xof:,} FCFA.")
+        parts.append(
+            "Les frais de transport sont à régler directement auprès de la compagnie au retrait.")
         body = " ".join(parts) or None
     db.add(Notification(user_id=order.user_id, order_id=order.id,
                         title=title, body=body, type="order_status"))
@@ -641,25 +777,30 @@ def confirm_payment(payment_id: int, db: Session = Depends(get_db),
     if payment.status == "success":
         raise HTTPException(400, "Paiement déjà confirmé")
 
+    if payment.type == "shipping":
+        raise HTTPException(
+            410,
+            "Les frais de transport sont réglés directement à UTB, CTE ou SBTA. "
+            "Aucun paiement transport n'est collecté dans AngeValencia.",
+        )
+
     _confirm_payment(db, payment, f"manual-{payment_id}")
 
     order = db.get(Order, payment.order_id)
     if payment.type == "product":
         if order.paid_at is None:
             order.paid_at = payment.confirmed_at
+        order.status = "payee"
         db.add(OrderStatusHistory(order_id=order.id, status="payee",
                                   note="Paiement du produit confirmé manuellement"))
+        set_tracking_status(db, order, "payee", actor=_,
+                            note="Paiement des produits confirmé")
         # commande confirmée -> convertir la réservation en vente définitive (idempotent)
         try:
             stock_engine.confirm_sale(db, order, reason="Paiement produit confirmé")
         except (InsufficientStock, StockError) as exc:
             db.rollback()
             raise HTTPException(409, str(exc)) from exc
-    elif payment.type == "shipping":
-        order.shipping_fee_status = "paid"
-        db.add(OrderStatusHistory(order_id=order.id, status=order.status,
-                                  note="Frais de transport payés"))
-
     db.commit()
     db.refresh(order)
     return OrderOut.model_validate(order)

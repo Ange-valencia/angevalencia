@@ -103,6 +103,15 @@ class CityCompaniesOut(BaseModel):
     companies: list[CompanyOut]
 
 
+class TransportCompanyCitiesIn(BaseModel):
+    company_id: int = Field(gt=0)
+    city_names: list[str] = Field(default_factory=list, max_length=300)
+
+
+class TransportNetworkUpdateIn(BaseModel):
+    companies: list[TransportCompanyCitiesIn] = Field(min_length=1, max_length=3)
+
+
 # ---------------------------------------------------------------- catalogue
 class CategoryOut(BaseModel):
     id: int
@@ -317,7 +326,7 @@ class OrderOut(BaseModel):
     code: str
     unique_code: str | None = None
     status: str
-    tracking_status: str = "confirmee"
+    tracking_status: str = "attente_paiement"
     total_product_xof: int
     shipping_fee_xof: int | None = None
     shipping_fee_status: str
@@ -351,8 +360,6 @@ class AdminOrderOut(OrderOut):
 
 class OrderStatusUpdateIn(BaseModel):
     status: str = Field(min_length=3, max_length=30)
-    shipping_fee_xof: int | None = Field(default=None, gt=0,
-                                         description="Obligatoire à 'disponible_compagnie'")
     note: str | None = None
 
 

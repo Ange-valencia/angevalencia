@@ -124,8 +124,8 @@ class CartScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Paiement OM / Wave à la commande · '
-                        'Frais de transport payés à l\'arrivée',
+                        'Produits réglés avec Orange Money ou Wave · '
+                        'Transport payé directement à la compagnie au retrait',
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.textMuted,

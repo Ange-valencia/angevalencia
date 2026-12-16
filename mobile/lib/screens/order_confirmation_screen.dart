@@ -46,17 +46,21 @@ class OrderConfirmationScreen extends StatelessWidget {
                   color: AppColors.success,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.check_rounded,
-                    size: 56, color: Colors.white),
+                child: const Icon(
+                  Icons.check_rounded,
+                  size: 56,
+                  color: Colors.white,
+                ),
               ),
               const SizedBox(height: 20),
               const Text(
-                'Commande confirmée !',
+                'Commande enregistrée',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.textPrimary),
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary,
+                ),
               ),
               const SizedBox(height: 8),
               Container(
@@ -71,18 +75,24 @@ class OrderConfirmationScreen extends StatelessWidget {
                 child: Text(
                   'Numéro de commande : ${order.code}',
                   style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.orangeDark),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.orangeDark,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               Text(
-                'Votre commande a été confirmée. Vous serez informé quand votre '
-                'colis sera prêt à l\'agence $companyName à $cityName.',
+                'Votre paiement des produits est en cours de vérification. Une '
+                'fois confirmé, Angevalencia préparera votre colis et le remettra '
+                'à $companyName pour retrait dans son agence à $cityName. Les '
+                'frais de transport seront réglés directement à la compagnie.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    fontSize: 14, height: 1.5, color: AppColors.textPrimary),
+                  fontSize: 14,
+                  height: 1.5,
+                  color: AppColors.textPrimary,
+                ),
               ),
               const Spacer(),
               FilledButton.icon(

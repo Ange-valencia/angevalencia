@@ -6,24 +6,37 @@ import 'models.dart';
 const whatsappStatusTemplates = {
   'commande_recue':
       'Bonjour [Nom], nous avons bien reçu votre commande sur AngeValencia. '
-          'Votre produit sera acheté prochainement en Chine. Merci de votre confiance ! 🙏',
+      'Votre paiement produit est en attente de vérification. Merci de votre confiance ! 🙏',
   'achat_chine':
-      'Bonjour [Nom], bonne nouvelle : votre produit vient d\'être acheté '
-          'en Chine ✅. Il sera bientôt expédié vers la Côte d\'Ivoire. '
-          'Nous vous tiendrons informé(e) à chaque étape.',
+      'Bonjour [Nom], votre produit est disponible en Côte d\'Ivoire et votre '
+      'commande est en préparation. Nous vous tiendrons informé(e) à chaque étape.',
+  'payee':
+      'Bonjour [Nom], le paiement de vos produits pour la commande [Code] est confirmé. '
+      'Nous préparons votre colis.',
+  'en_preparation': 'Bonjour [Nom], votre commande [Code] est en préparation.',
+  'remise_transporteur':
+      'Bonjour [Nom], votre colis [Code] a été remis à [compagnie] pour '
+      'acheminement vers [ville]. Les frais de transport seront réglés '
+      'directement à la compagnie lors du retrait.',
   'expedition':
-      'Bonjour [Nom], votre colis a été expédié 📦 et est en route vers la '
-          'Côte d\'Ivoire. Le délai de livraison estimé est de 3 jours '
-          'à partir de l\'achat.',
+      'Bonjour [Nom], votre colis [Code] a été remis à [compagnie] 📦 pour '
+      'retrait à son agence de [ville]. Les frais de transport se règlent '
+      'directement auprès de la compagnie.',
   'arrivee_ci':
-      'Bonjour [Nom], votre colis est arrivé en Côte d\'Ivoire ! 🇨🇮 Il est '
-          'en cours d\'acheminement vers la compagnie de transport la plus '
-          'proche de chez vous.',
+      'Bonjour [Nom], votre colis [Code] est en cours d\'acheminement vers '
+      'l\'agence [compagnie] de [ville].',
   'disponible_compagnie':
-      'Bonjour [Nom], votre colis est arrivé et disponible chez [compagnie] '
-          'à [ville]. Code de récupération fourni par la compagnie : '
-          '[CodeRecuperation]. Présentez ce reçu ou ce code au guichet. '
-          'Merci d\'avoir choisi AngeValencia !',
+      'Bonjour [Nom], votre colis est disponible à l\'agence [compagnie] '
+      'de [ville]. Code de récupération fourni par la compagnie : '
+      '[CodeRecuperation]. Présentez ce reçu ou ce code au guichet. Les frais '
+      'de transport se règlent directement auprès de la compagnie au retrait. '
+      'Merci d\'avoir choisi AngeValencia !',
+  'disponible_agence':
+      'Bonjour [Nom], votre colis est disponible à l\'agence [compagnie] '
+      'de [ville]. Code communiqué par la compagnie : [CodeRecuperation]. '
+      'Les frais de transport sont à régler directement à la compagnie au retrait.',
+  'retiree':
+      'Bonjour [Nom], le colis de votre commande [Code] a été retiré. Merci !',
 };
 
 /// Reçu de transport envoyé au client : compagnie réelle + code fourni par
@@ -69,13 +82,19 @@ String buildWhatsAppMessage(
   final cityName = (city ?? '').trim();
   final code = (pickupCode ?? '').trim();
   return base
-      .replaceAll('[Nom]',
-          clientName.trim().isEmpty ? 'cher(e) client(e)' : clientName.trim())
+      .replaceAll(
+        '[Nom]',
+        clientName.trim().isEmpty ? 'cher(e) client(e)' : clientName.trim(),
+      )
       .replaceAll('[ville]', cityName.isEmpty ? 'votre ville' : cityName)
-      .replaceAll('[compagnie]',
-          companyName.isEmpty ? 'compagnie de transport' : companyName)
-      .replaceAll('[CodeRecuperation]',
-          code.isEmpty ? 'à demander à la compagnie' : code)
+      .replaceAll(
+        '[compagnie]',
+        companyName.isEmpty ? 'compagnie de transport' : companyName,
+      )
+      .replaceAll(
+        '[CodeRecuperation]',
+        code.isEmpty ? 'à demander à la compagnie' : code,
+      )
       .replaceAll('[Code]', orderCode);
 }
 

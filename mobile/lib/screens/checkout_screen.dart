@@ -64,7 +64,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _loadCities() async {
     try {
       final api = context.read<ApiClient>();
-      final json = await api.get('/transport/cities', query: {'served': 'true'});
+      final json = await api.get(
+        '/transport/cities',
+        query: {'served': 'true'},
+      );
       final cities = (json as List).map((c) => City.fromJson(c)).toList();
       if (!mounted) return;
       setState(() {
@@ -80,7 +83,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   City? _preferredCity(List<City> cities) {
     if (cities.isEmpty) return null;
     final preferred =
-        cities.where((c) => c.id == context.read<AuthProvider>().user?.cityId).toList();
+        cities
+            .where((c) => c.id == context.read<AuthProvider>().user?.cityId)
+            .toList();
     return preferred.isEmpty ? null : preferred.first;
   }
 
@@ -93,9 +98,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     try {
       final api = context.read<ApiClient>();
       final json = await api.get('/transport/cities/${_city!.id}/companies');
-      final companies = ((json['companies'] ?? []) as List)
-          .map((c) => TransportCompany.fromJson(c))
-          .toList();
+      final companies =
+          ((json['companies'] ?? []) as List)
+              .map((c) => TransportCompany.fromJson(c))
+              .toList();
       if (!mounted) return;
       setState(() {
         _companies = companies;
@@ -144,8 +150,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final txCode = _txCtrl.text.trim();
     if (txCode.isEmpty) {
       _txFocus.requestFocus();
-      _showError('Saisissez le code de la transaction reçu '
-          'après votre paiement');
+      _showError(
+        'Saisissez le code de la transaction reçu '
+        'après votre paiement',
+      );
       return;
     }
 
@@ -156,31 +164,38 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     try {
       final api = context.read<ApiClient>();
       final json = await api
-          .post('/orders', body: {
-            'items': cart.lines
-                .map((l) => {
-                      'product_id': l.product.id,
-                      'quantity': l.quantity,
-                      'size_label': l.sizeLabel,
-                      'color_label': l.colorLabel,
-                    })
-                .toList(),
-            'city_id': _city!.id,
-            'company_id': _company!.id,
-            'payment_method': _method,
-            'operator_transaction_id': txCode,
-          })
+          .post(
+            '/orders',
+            body: {
+              'items':
+                  cart.lines
+                      .map(
+                        (l) => {
+                          'product_id': l.product.id,
+                          'quantity': l.quantity,
+                          'size_label': l.sizeLabel,
+                          'color_label': l.colorLabel,
+                        },
+                      )
+                      .toList(),
+              'city_id': _city!.id,
+              'company_id': _company!.id,
+              'payment_method': _method,
+              'operator_transaction_id': txCode,
+            },
+          )
           .timeout(const Duration(seconds: 40));
       final order = Order.fromJson(json);
       cart.clear();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => OrderConfirmationScreen(
-            order: order,
-            cityName: _city!.name,
-            companyName: _company!.name,
-          ),
+          builder:
+              (_) => OrderConfirmationScreen(
+                order: order,
+                cityName: _city!.name,
+                companyName: _company!.name,
+              ),
         ),
         (route) => route.isFirst,
       );
@@ -191,7 +206,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-            SnackBar(content: Text(message), backgroundColor: AppColors.error));
+          SnackBar(content: Text(message), backgroundColor: AppColors.error),
+        );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -210,7 +226,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   void _nextStep() {
     if (_step == 0 && (_city == null || _company == null)) {
-      setState(() => _error = 'Choisissez votre ville et la compagnie de transport');
+      setState(
+        () => _error = 'Choisissez votre ville et la compagnie de transport',
+      );
       return;
     }
     setState(() {
@@ -258,13 +276,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Total du produit',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    Text(formatXof(cart.totalXof),
-                        style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.orangeDark)),
+                    const Text(
+                      'Total du produit',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      formatXof(cart.totalXof),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.orangeDark,
+                      ),
+                    ),
                   ],
                 ),
               if (_step == 2) const SizedBox(height: 12),
@@ -274,28 +297,37 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     textStyle: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w800),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                  onPressed: _submitting
-                      ? null
-                      : () => _step == 2 ? _submit() : _nextStep(),
-                  child: _submitting
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white))
-                      : Text(_step == 0
-                          ? 'Continuer'
-                          : _step == 1
-                              ? 'Continuer vers le paiement'
-                              : 'Payer ${formatXof(cart.totalXof)}'),
+                  onPressed:
+                      _submitting
+                          ? null
+                          : () => _step == 2 ? _submit() : _nextStep(),
+                  child:
+                      _submitting
+                          ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                          : Text(
+                            _step == 0
+                                ? 'Continuer'
+                                : _step == 1
+                                ? 'Continuer vers le paiement'
+                                : 'Payer ${formatXof(cart.totalXof)}',
+                          ),
                 ),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Paiement OM / Wave à la commande · '
-                'Frais de transport payés à l\'arrivée',
+                'Orange Money / Wave pour les produits · Transport réglé '
+                'directement à UTB, CTE ou SBTA au retrait',
                 style: TextStyle(fontSize: 11, color: AppColors.textMuted),
               ),
             ],
@@ -325,8 +357,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (_cities != null && _cities!.isEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 8),
-            child: Text('Aucune ville desservie pour le moment.',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            child: Text(
+              'Aucune ville desservie pour le moment.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
           ),
       ]),
       const SizedBox(height: 14),
@@ -339,20 +373,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (_companies!.isEmpty)
           _card('Compagnie de transport', [
             const Text(
-                'Aucune compagnie ne dessert cette ville pour le moment.',
-                style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              'Aucune compagnie ne dessert cette ville pour le moment.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
           ])
         else if (_companies!.length == 1)
           _card('Compagnie de transport', [
-            Row(children: [
-              const Icon(Icons.local_shipping_outlined,
-                  color: AppColors.success, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(_companies!.first.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-            ]),
+            Row(
+              children: [
+                const Icon(
+                  Icons.local_shipping_outlined,
+                  color: AppColors.success,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _companies!.first.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 6),
             const Text(
               'Seule compagnie desservant cette ville — sélectionnée automatiquement.',
@@ -370,8 +412,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Votre colis sera livré à la compagnie choisie. '
-              'Vous le récupérez après paiement des frais de transport.',
+              'Le produit est déjà disponible en Côte d\'Ivoire. Angevalencia '
+              'remettra votre colis à la compagnie choisie; vous le récupérerez '
+              'à son agence de destination et réglerez les frais directement '
+              'auprès de la compagnie.',
               style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ]),
@@ -394,12 +438,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     '${line.quantity}× ${line.product.name}'
                     '${line.sizeLabel != null ? ' (${line.sizeLabel})' : ''}'
                     '${line.colorLabel != null ? ' — ${line.colorLabel}' : ''}',
-                    style:
-                        const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
-                Text(formatXof(line.lineTotalXof),
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  formatXof(line.lineTotalXof),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ],
             ),
           ),
@@ -407,20 +455,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Total produits', style: TextStyle(fontWeight: FontWeight.w700)),
-            Text(formatXof(cart.totalXof),
-                style: const TextStyle(
-                    fontWeight: FontWeight.w900, color: AppColors.orangeDark)),
+            const Text(
+              'Total produits',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            Text(
+              formatXof(cart.totalXof),
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                color: AppColors.orangeDark,
+              ),
+            ),
           ],
         ),
       ]),
       const SizedBox(height: 14),
       _card('Livraison', [
-        _RecapRow(icon: Icons.location_on_outlined,
-            label: 'Ville', value: _city?.name ?? '-'),
+        _RecapRow(
+          icon: Icons.location_on_outlined,
+          label: 'Ville',
+          value: _city?.name ?? '-',
+        ),
         const SizedBox(height: 8),
-        _RecapRow(icon: Icons.local_shipping_outlined,
-            label: 'Compagnie', value: _company?.name ?? '-'),
+        _RecapRow(
+          icon: Icons.local_shipping_outlined,
+          label: 'Compagnie',
+          value: _company?.name ?? '-',
+        ),
       ]),
       const SizedBox(height: 14),
       const _ReminderBox(),
@@ -462,21 +523,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Widget _card(String title, List<Widget> children) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.beigeLight,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.beigeDark),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            ...children,
-          ],
-        ),
-      );
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.beigeLight,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.beigeDark),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    ),
+  );
 }
 
 /// Rappel systématique : le client ne paie que le produit maintenant.
@@ -499,9 +560,10 @@ class _ReminderBox extends StatelessWidget {
           SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Vous payez le produit maintenant. Les frais de transport seront '
-              'à régler séparément quand le colis arrivera en Côte d\'Ivoire, '
-              'avant retrait à l\'agence.',
+              'Votre produit est disponible en Côte d\'Ivoire. Vous payez '
+              'uniquement le prix du produit maintenant. Les frais de transport '
+              'seront réglés directement auprès de la compagnie choisie lors du '
+              'retrait de votre colis à son agence de destination.',
               style: TextStyle(fontSize: 13, color: AppColors.textPrimary),
             ),
           ),
@@ -512,7 +574,11 @@ class _ReminderBox extends StatelessWidget {
 }
 
 class _RecapRow extends StatelessWidget {
-  const _RecapRow({required this.icon, required this.label, required this.value});
+  const _RecapRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
 
   final IconData icon;
   final String label;
@@ -526,13 +592,16 @@ class _RecapRow extends StatelessWidget {
         const SizedBox(width: 8),
         SizedBox(
           width: 90,
-          child: Text(label,
-              style:
-                  const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+          ),
         ),
         Expanded(
-          child: Text(value,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          child: Text(
+            value,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );
@@ -561,22 +630,29 @@ class _StepIndicator extends StatelessWidget {
                       radius: 13,
                       backgroundColor:
                           active ? AppColors.orange : AppColors.beigeDark,
-                      child: Text('${i + 1}',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800)),
+                      child: Text(
+                        '${i + 1}',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 4),
-                    Text(_labels[i],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                            color: active
+                    Text(
+                      _labels[i],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+                        color:
+                            active
                                 ? AppColors.textPrimary
-                                : AppColors.textMuted)),
+                                : AppColors.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -616,9 +692,13 @@ class _Dropdown<T> extends StatelessWidget {
       initialValue: value,
       isExpanded: true,
       decoration: InputDecoration(labelText: hint),
-      items: (items ?? [])
-          .map((item) => DropdownMenuItem(value: item, child: Text(label(item))))
-          .toList(),
+      items:
+          (items ?? [])
+              .map(
+                (item) =>
+                    DropdownMenuItem(value: item, child: Text(label(item))),
+              )
+              .toList(),
       onChanged: onChanged,
     );
   }

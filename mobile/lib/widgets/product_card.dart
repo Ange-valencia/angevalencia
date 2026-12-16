@@ -99,14 +99,14 @@ class ProductCard extends StatelessWidget {
                         Row(
                           children: [
                             const Icon(
-                              Icons.schedule_rounded,
+                              Icons.inventory_2_outlined,
                               size: 13,
                               color: AppColors.textMuted,
                             ),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                product.deliveryDelayText,
+                                'Disponible en Côte d\'Ivoire',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

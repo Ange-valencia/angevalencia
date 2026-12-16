@@ -247,16 +247,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.orange.withValues(alpha: 0.10),
+                    color: AppColors.orangeSoft,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: AppColors.orange.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
-                    'Livraison estimée : ${product.deliveryDelayText}.\n'
-                    'Le colis arrive en compagnie de transport, vous le récupérez après '
-                    'paiement des frais de transport.',
+                    'Produit disponible en Côte d\'Ivoire. Sélectionnez votre '
+                    'ville et la compagnie UTB, CTE ou SBTA au moment de la '
+                    'commande. Le transport se règle directement auprès de la '
+                    'compagnie lors du retrait à son agence.',
                     style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textPrimary,

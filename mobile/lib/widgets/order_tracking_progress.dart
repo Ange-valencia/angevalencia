@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../theme.dart';
 
-/// Progression visuelle du suivi client (5 étapes, responsive petit écran).
+/// Progression visuelle du suivi client (6 étapes, responsive petit écran).
 class OrderTrackingProgress extends StatelessWidget {
   const OrderTrackingProgress({super.key, required this.status});
 
@@ -170,7 +170,7 @@ class TrackingArrivalBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Votre colis est arrivé à destination !',
+                  'Votre colis est disponible à l’agence !',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 16,
@@ -179,8 +179,8 @@ class TrackingArrivalBanner extends StatelessWidget {
                 ),
                 SizedBox(height: 6),
                 Text(
-                  'Vous pouvez suivre les modalités de réception prévues '
-                  'pour votre commande.',
+                  'Présentez votre reçu à la compagnie choisie. Les frais de '
+                  'transport se règlent directement à son agence au retrait.',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 13,

@@ -22,15 +22,15 @@ class Payment {
   });
 
   factory Payment.fromJson(Map<String, dynamic> json) => Payment(
-        id: json['id'],
-        type: json['type'],
-        method: json['method'],
-        amountXof: json['amount_xof'],
-        status: json['status'],
-        operatorTransactionId: json['operator_transaction_id'],
-        payerNumber: json['payer_number'],
-        amountReceivedXof: json['amount_received_xof'],
-      );
+    id: json['id'],
+    type: json['type'],
+    method: json['method'],
+    amountXof: json['amount_xof'],
+    status: json['status'],
+    operatorTransactionId: json['operator_transaction_id'],
+    payerNumber: json['payer_number'],
+    amountReceivedXof: json['amount_received_xof'],
+  );
 }
 
 class PaymentConfig {
@@ -41,10 +41,10 @@ class PaymentConfig {
   PaymentConfig({this.orangeMoneyNumber, this.waveNumber, this.instructions});
 
   factory PaymentConfig.fromJson(Map<String, dynamic> json) => PaymentConfig(
-        orangeMoneyNumber: json['orange_money_number'],
-        waveNumber: json['wave_number'],
-        instructions: json['instructions'],
-      );
+    orangeMoneyNumber: json['orange_money_number'],
+    waveNumber: json['wave_number'],
+    instructions: json['instructions'],
+  );
 }
 
 class TransportCompany {
@@ -52,11 +52,7 @@ class TransportCompany {
   final String name;
   final int priority;
 
-  TransportCompany({
-    required this.id,
-    required this.name,
-    this.priority = 99,
-  });
+  TransportCompany({required this.id, required this.name, this.priority = 99});
 
   factory TransportCompany.fromJson(Map<String, dynamic> json) =>
       TransportCompany(
@@ -84,22 +80,22 @@ class AdminUser {
   });
 
   factory AdminUser.fromJson(Map<String, dynamic> json) => AdminUser(
-        id: json['id'],
-        fullName: json['full_name'],
-        email: json['email'],
-        phone: json['phone'],
-        whatsappNumber: json['whatsapp_number'],
-        role: json['role'] ?? 'client',
-      );
+    id: json['id'],
+    fullName: json['full_name'],
+    email: json['email'],
+    phone: json['phone'],
+    whatsappNumber: json['whatsapp_number'],
+    role: json['role'] ?? 'client',
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'full_name': fullName,
-        'email': email,
-        'phone': phone,
-        'whatsapp_number': whatsappNumber,
-        'role': role,
-      };
+    'id': id,
+    'full_name': fullName,
+    'email': email,
+    'phone': phone,
+    'whatsapp_number': whatsappNumber,
+    'role': role,
+  };
 }
 
 class Category {
@@ -120,21 +116,21 @@ class Category {
   });
 
   factory Category.fromJson(Map<String, dynamic> json) => Category(
-        id: json['id'],
-        name: json['name'],
-        icon: json['icon'],
-        isClothing: json['is_clothing'] ?? false,
-        sortOrder: json['sort_order'] ?? 0,
-        subcategories: ((json['subcategories'] ?? []) as List).cast<String>(),
-      );
+    id: json['id'],
+    name: json['name'],
+    icon: json['icon'],
+    isClothing: json['is_clothing'] ?? false,
+    sortOrder: json['sort_order'] ?? 0,
+    subcategories: ((json['subcategories'] ?? []) as List).cast<String>(),
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'icon': icon,
-        'is_clothing': isClothing,
-        'sort_order': sortOrder,
-        'is_active': true,
-      };
+    'name': name,
+    'icon': icon,
+    'is_clothing': isClothing,
+    'sort_order': sortOrder,
+    'is_active': true,
+  };
 }
 
 class Product {
@@ -166,7 +162,7 @@ class Product {
     this.description,
     required this.priceXof,
     this.promoPriceXof,
-    this.deliveryDelayText = '3 jours',
+    this.deliveryDelayText = 'À confirmer',
     this.isFlashOffer = false,
     this.flashDiscountPct,
     this.flashEndsAt,
@@ -200,75 +196,76 @@ class Product {
     final imageList = <String>[];
     final thumbList = <String>[];
     for (final i in (json['images'] ?? []) as List) {
-      final rawUrl = i is Map
-          ? (i['url'] ?? '').toString()
-          : i.toString();
+      final rawUrl = i is Map ? (i['url'] ?? '').toString() : i.toString();
       final url = ApiClient.resolveMediaUrl(rawUrl, ApiClient.baseUrl);
       if (url.isEmpty) continue;
       imageList.add(url);
       final rawThumb = i is Map ? (i['thumbnail_url'] ?? '').toString() : '';
-      final thumb = rawThumb.isEmpty
-          ? url
-          : ApiClient.resolveMediaUrl(rawThumb, ApiClient.baseUrl);
+      final thumb =
+          rawThumb.isEmpty
+              ? url
+              : ApiClient.resolveMediaUrl(rawThumb, ApiClient.baseUrl);
       thumbList.add(thumb.isEmpty ? url : thumb);
     }
     return Product(
-        id: json['id'],
-        categoryId: json['category_id'],
-        subcategory: json['subcategory'],
-        name: json['name'],
-        description: json['description'],
-        priceXof: json['price_xof'],
-        promoPriceXof: json['promo_price_xof'],
-        deliveryDelayText: json['delivery_delay_text'] ?? '3 jours',
-        isFlashOffer: json['is_flash_offer'] ?? false,
-        flashDiscountPct: json['flash_discount_pct'],
-        flashEndsAt: json['flash_ends_at'] != null
-            ? DateTime.tryParse(json['flash_ends_at'])
-            : null,
-        isPopular: json['is_popular'] ?? false,
-        isActive: json['is_active'] ?? true,
-        images: imageList,
-        thumbImages: thumbList,
-        sizes: ((json['sizes'] ?? []) as List)
-            .map((s) => s['size_label'] as String)
-            .toList(),
-        colors: ((json['colors'] ?? []) as List)
-            .map((c) => c['color_label'] as String)
-            .toList(),
-        purchasePriceXof: json['purchase_price_xof'],
-        stockTracking: json['stock_tracking'] ?? false,
-        stockOnHand: json['stock_on_hand'] ?? 0,
-        stockAvailable: json['stock_available'] ?? 0,
-        inStock: json['in_stock'] ?? true,
+      id: json['id'],
+      categoryId: json['category_id'],
+      subcategory: json['subcategory'],
+      name: json['name'],
+      description: json['description'],
+      priceXof: json['price_xof'],
+      promoPriceXof: json['promo_price_xof'],
+      deliveryDelayText: json['delivery_delay_text'] ?? 'À confirmer',
+      isFlashOffer: json['is_flash_offer'] ?? false,
+      flashDiscountPct: json['flash_discount_pct'],
+      flashEndsAt:
+          json['flash_ends_at'] != null
+              ? DateTime.tryParse(json['flash_ends_at'])
+              : null,
+      isPopular: json['is_popular'] ?? false,
+      isActive: json['is_active'] ?? true,
+      images: imageList,
+      thumbImages: thumbList,
+      sizes:
+          ((json['sizes'] ?? []) as List)
+              .map((s) => s['size_label'] as String)
+              .toList(),
+      colors:
+          ((json['colors'] ?? []) as List)
+              .map((c) => c['color_label'] as String)
+              .toList(),
+      purchasePriceXof: json['purchase_price_xof'],
+      stockTracking: json['stock_tracking'] ?? false,
+      stockOnHand: json['stock_on_hand'] ?? 0,
+      stockAvailable: json['stock_available'] ?? 0,
+      inStock: json['in_stock'] ?? true,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'category_id': categoryId,
-        'subcategory': subcategory,
-        'name': name,
-        'description': description,
-        'price_xof': priceXof,
-        'promo_price_xof': hasPromo ? promoPriceXof : null,
-        'delivery_delay_text': deliveryDelayText,
-        'is_flash_offer': isFlashOffer,
-        'flash_discount_pct': isFlashOffer ? flashDiscountPct : null,
-        'flash_ends_at': isFlashOffer && flashEndsAt != null
+    'category_id': categoryId,
+    'subcategory': subcategory,
+    'name': name,
+    'description': description,
+    'price_xof': priceXof,
+    'promo_price_xof': hasPromo ? promoPriceXof : null,
+    'delivery_delay_text': deliveryDelayText,
+    'is_flash_offer': isFlashOffer,
+    'flash_discount_pct': isFlashOffer ? flashDiscountPct : null,
+    'flash_ends_at':
+        isFlashOffer && flashEndsAt != null
             ? flashEndsAt!.toIso8601String()
             : null,
-        'is_popular': isPopular,
-        'is_active': isActive,
-        // Forme canonique stockée serveur : relative /api/media/{id} pour
-        // nos médias (jamais de scheme/host figé), URL externe inchangée.
-        'images': images
-            .map((u) => ApiClient.canonicalMediaPath(u) ?? u)
-            .toList(),
-        'sizes': sizes,
-        'colors': colors,
-        'purchase_price_xof': purchasePriceXof,
-        'stock_tracking': stockTracking,
-      };
+    'is_popular': isPopular,
+    'is_active': isActive,
+    // Forme canonique stockée serveur : relative /api/media/{id} pour
+    // nos médias (jamais de scheme/host figé), URL externe inchangée.
+    'images': images.map((u) => ApiClient.canonicalMediaPath(u) ?? u).toList(),
+    'sizes': sizes,
+    'colors': colors,
+    'purchase_price_xof': purchasePriceXof,
+    'stock_tracking': stockTracking,
+  };
 }
 
 class OrderItem {
@@ -293,15 +290,15 @@ class OrderItem {
   });
 
   factory OrderItem.fromJson(Map<String, dynamic> json) => OrderItem(
-        id: json['id'],
-        productId: json['product_id'],
-        productName: json['product_name'],
-        sizeLabel: json['size_label'],
-        colorLabel: json['color_label'],
-        unitPriceXof: json['unit_price_xof'],
-        quantity: json['quantity'],
-        lineTotalXof: json['line_total_xof'],
-      );
+    id: json['id'],
+    productId: json['product_id'],
+    productName: json['product_name'],
+    sizeLabel: json['size_label'],
+    colorLabel: json['color_label'],
+    unitPriceXof: json['unit_price_xof'],
+    quantity: json['quantity'],
+    lineTotalXof: json['line_total_xof'],
+  );
 }
 
 class OrderTrackingEvent {
@@ -322,9 +319,10 @@ class OrderTrackingEvent {
         status: json['status'],
         note: json['note'],
         changedByName: json['changed_by_name'],
-        changedAt: json['changed_at'] != null
-            ? DateTime.tryParse(json['changed_at'])
-            : null,
+        changedAt:
+            json['changed_at'] != null
+                ? DateTime.tryParse(json['changed_at'])
+                : null,
       );
 }
 
@@ -352,7 +350,7 @@ class OrderInfo {
     required this.code,
     this.uniqueCode,
     required this.status,
-    this.trackingStatus = 'confirmee',
+    this.trackingStatus = 'attente_paiement',
     required this.totalProductXof,
     this.shippingFeeXof,
     this.shippingFeeStatus = 'pending',
@@ -372,84 +370,130 @@ class OrderInfo {
       company != null && (pickupCode ?? '').trim().isNotEmpty;
 
   factory OrderInfo.fromJson(Map<String, dynamic> json) => OrderInfo(
-        id: json['id'],
-        code: json['code'],
-        uniqueCode: json['unique_code'],
-        status: json['status'],
-        trackingStatus: json['tracking_status'] ??
-            legacyTrackingStatus(json['status'] as String? ?? ''),
-        totalProductXof: json['total_product_xof'],
-        shippingFeeXof: json['shipping_fee_xof'],
-        shippingFeeStatus: json['shipping_fee_status'] ?? 'pending',
-        cityId: json['city_id'],
-        companyId: json['company_id'],
-        pickupCode: json['pickup_code'],
-        company: json['company'] != null
+    id: json['id'],
+    code: json['code'],
+    uniqueCode: json['unique_code'],
+    status: json['status'],
+    trackingStatus: legacyTrackingStatus(
+      json['tracking_status'] as String? ?? json['status'] as String? ?? '',
+    ),
+    totalProductXof: json['total_product_xof'],
+    shippingFeeXof: json['shipping_fee_xof'],
+    shippingFeeStatus: json['shipping_fee_status'] ?? 'pending',
+    cityId: json['city_id'],
+    companyId: json['company_id'],
+    pickupCode: json['pickup_code'],
+    company:
+        json['company'] != null
             ? TransportCompany.fromJson(json['company'])
             : null,
-        user: json['user'] != null ? AdminUser.fromJson(json['user']) : null,
-        items: ((json['items'] ?? []) as List)
+    user: json['user'] != null ? AdminUser.fromJson(json['user']) : null,
+    items:
+        ((json['items'] ?? []) as List)
             .map((i) => OrderItem.fromJson(i))
             .toList(),
-        payments: ((json['payments'] ?? []) as List)
+    payments:
+        ((json['payments'] ?? []) as List)
             .map((p) => Payment.fromJson(p))
             .toList(),
-        trackingHistory: ((json['tracking_history'] ?? []) as List)
+    trackingHistory:
+        ((json['tracking_history'] ?? []) as List)
             .map((e) => OrderTrackingEvent.fromJson(e))
             .toList(),
-        createdAt: json['created_at'] != null
+    createdAt:
+        json['created_at'] != null
             ? DateTime.tryParse(json['created_at'])
             : null,
-      );
+  );
 }
 
 const orderStatusLabels = {
-  'commande_recue': 'Commande reçue',
-  'achat_chine': 'Achat en Chine',
-  'expedition': 'Expédition',
-  'en_transit': 'En transit',
-  'arrivee_ci': 'Arrivée en CI',
-  'disponible_compagnie': 'Disponible en compagnie',
-  'recuperee': 'Récupérée',
+  'commande_recue': 'En attente de paiement',
+  'achat_chine': 'En préparation',
+  'payee': 'Payée',
+  'en_preparation': 'En préparation',
+  'expedition': 'Remise au transporteur',
+  'remise_transporteur': 'Remise au transporteur',
+  'en_transit': 'Remise au transporteur',
+  'arrivee_ci': 'Remise au transporteur',
+  'disponible_compagnie': "Disponible à l'agence",
+  'disponible_agence': "Disponible à l'agence",
+  'recuperee': 'Retirée',
+  'retiree': 'Retirée',
   'retour_entrepot': 'Retour entrepôt',
   'annulee': 'Annulée',
 };
 
 String statusLabel(String status) => orderStatusLabels[status] ?? status;
 
+const orderWorkflowStatusLabels = {
+  'commande_recue': 'En attente de paiement',
+  'payee': 'Payée',
+  'en_preparation': 'En préparation',
+  'remise_transporteur': 'Remise au transporteur',
+  'disponible_agence': "Disponible à l'agence",
+  'retiree': 'Retirée',
+  'retour_entrepot': 'Retour entrepôt',
+  'annulee': 'Annulée',
+};
+
+String normalizeOrderStatus(String status) =>
+    const {
+      'commande_recue': 'attente_paiement',
+      'achat_chine': 'en_preparation',
+      'expedition': 'remise_transporteur',
+      'en_transit': 'remise_transporteur',
+      'arrivee_ci': 'remise_transporteur',
+      'disponible_compagnie': 'disponible_agence',
+      'recuperee': 'retiree',
+    }[status] ??
+    status;
+
 const trackingSteps = [
-  'confirmee',
+  'attente_paiement',
+  'payee',
   'preparee',
-  'remise_livreur',
-  'en_livraison',
-  'arrivee_destination',
+  'remise_transporteur',
+  'disponible_agence',
+  'retiree',
 ];
 
 const trackingStepLabels = {
-  'confirmee': 'Commande confirmée',
-  'preparee': 'Colis préparé',
-  'remise_livreur': 'Remis au livreur',
-  'en_livraison': 'En cours de livraison',
-  'arrivee_destination': 'Colis arrivé à destination',
+  'attente_paiement': 'En attente de paiement',
+  'payee': 'Payée',
+  'preparee': 'En préparation',
+  'remise_transporteur': 'Remise au transporteur',
+  'disponible_agence': "Disponible à l'agence",
+  'retiree': 'Retirée',
   'annulee': 'Commande annulée',
   'retour_entrepot': "Colis retourné à l'entrepôt",
 };
 
-String trackingLabel(String status) => trackingStepLabels[status] ?? status;
+String trackingLabel(String status) =>
+    trackingStepLabels[legacyTrackingStatus(status)] ?? status;
 
 String legacyTrackingStatus(String status) =>
     const {
-      'commande_recue': 'confirmee',
+      'commande_recue': 'attente_paiement',
+      'confirmee': 'attente_paiement',
+      'payee': 'payee',
       'achat_chine': 'preparee',
-      'expedition': 'remise_livreur',
-      'en_transit': 'en_livraison',
-      'arrivee_ci': 'en_livraison',
-      'disponible_compagnie': 'arrivee_destination',
-      'recuperee': 'arrivee_destination',
+      'en_preparation': 'preparee',
+      'remise_transporteur': 'remise_transporteur',
+      'expedition': 'remise_transporteur',
+      'remise_livreur': 'remise_transporteur',
+      'en_transit': 'remise_transporteur',
+      'en_livraison': 'remise_transporteur',
+      'arrivee_ci': 'remise_transporteur',
+      'disponible_compagnie': 'disponible_agence',
+      'disponible_agence': 'disponible_agence',
+      'arrivee_destination': 'disponible_agence',
+      'recuperee': 'retiree',
+      'retiree': 'retiree',
       'retour_entrepot': 'retour_entrepot',
       'annulee': 'annulee',
     }[status] ??
-    'confirmee';
+    status;
 
 String? nextTrackingStatus(String status) {
   final index = trackingSteps.indexOf(status);
@@ -509,26 +553,27 @@ class ChatMessage {
   bool get isSystem => senderType == 'system';
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
-        id: json['id'] ?? 0,
-        conversationId: json['conversation_id'] ?? 0,
-        senderType: json['sender_type'] ?? 'system',
-        senderId: json['sender_id'],
-        senderName: json['sender_name'] ?? '',
-        body: json['body'] ?? '',
-        mediaId: json['media_id'],
-        mediaUrl: json['media_url'],
-        kind: json['kind'] ?? 'chat',
-        intent: json['intent'],
-        status: json['status'] ?? 'sent',
-        deliveredAt: json['delivered_at'] != null
+    id: json['id'] ?? 0,
+    conversationId: json['conversation_id'] ?? 0,
+    senderType: json['sender_type'] ?? 'system',
+    senderId: json['sender_id'],
+    senderName: json['sender_name'] ?? '',
+    body: json['body'] ?? '',
+    mediaId: json['media_id'],
+    mediaUrl: json['media_url'],
+    kind: json['kind'] ?? 'chat',
+    intent: json['intent'],
+    status: json['status'] ?? 'sent',
+    deliveredAt:
+        json['delivered_at'] != null
             ? DateTime.tryParse(json['delivered_at'])
             : null,
-        readAt:
-            json['read_at'] != null ? DateTime.tryParse(json['read_at']) : null,
-        createdAt: json['created_at'] != null
+    readAt: json['read_at'] != null ? DateTime.tryParse(json['read_at']) : null,
+    createdAt:
+        json['created_at'] != null
             ? DateTime.tryParse(json['created_at'])
             : null,
-      );
+  );
 }
 
 class ChatClient {
@@ -537,14 +582,19 @@ class ChatClient {
   final String? phone;
   final String? email;
 
-  ChatClient({required this.id, required this.fullName, this.phone, this.email});
+  ChatClient({
+    required this.id,
+    required this.fullName,
+    this.phone,
+    this.email,
+  });
 
   factory ChatClient.fromJson(Map<String, dynamic> json) => ChatClient(
-        id: json['id'] ?? 0,
-        fullName: json['full_name'] ?? '',
-        phone: json['phone'],
-        email: json['email'],
-      );
+    id: json['id'] ?? 0,
+    fullName: json['full_name'] ?? '',
+    phone: json['phone'],
+    email: json['email'],
+  );
 }
 
 class ChatConversation {
@@ -606,29 +656,35 @@ class ChatConversation {
         needsHuman: json['needs_human'] ?? false,
         contextProductName: json['context_product_name'],
         contextOrderCode: json['context_order_code'],
-        lastMessageAt: json['last_message_at'] != null
-            ? DateTime.tryParse(json['last_message_at'])
-            : null,
-        createdAt: json['created_at'] != null
-            ? DateTime.tryParse(json['created_at'])
-            : null,
+        lastMessageAt:
+            json['last_message_at'] != null
+                ? DateTime.tryParse(json['last_message_at'])
+                : null,
+        createdAt:
+            json['created_at'] != null
+                ? DateTime.tryParse(json['created_at'])
+                : null,
         unreadForClient: json['unread_for_client'] ?? 0,
         unreadForAdmin: json['unread_for_admin'] ?? 0,
         pendingDrafts: json['pending_drafts'] ?? 0,
         isPendingForAdmin: json['is_pending_for_admin'] ?? false,
-        lastMessage: json['last_message'] != null
-            ? ChatMessage.fromJson(
-                Map<String, dynamic>.from(json['last_message'] as Map))
-            : null,
-        client: json['client'] != null
-            ? ChatClient.fromJson(
-                Map<String, dynamic>.from(json['client'] as Map))
-            : null,
+        lastMessage:
+            json['last_message'] != null
+                ? ChatMessage.fromJson(
+                  Map<String, dynamic>.from(json['last_message'] as Map),
+                )
+                : null,
+        client:
+            json['client'] != null
+                ? ChatClient.fromJson(
+                  Map<String, dynamic>.from(json['client'] as Map),
+                )
+                : null,
       );
 }
 
 String chatModeLabel(String mode) => switch (mode) {
-      'robot' => 'Mode robot',
-      'assistance' => 'Mode assistance',
-      _ => 'Mode humain',
-    };
+  'robot' => 'Mode robot',
+  'assistance' => 'Mode assistance',
+  _ => 'Mode humain',
+};

@@ -62,7 +62,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
-    description="API AngeValencia — produits importés de Chine vendus en Côte d'Ivoire.",
+    description="API AngeValencia — produits disponibles en Côte d'Ivoire et retrait auprès de compagnies de transport locales.",
     lifespan=lifespan,
 )
 
