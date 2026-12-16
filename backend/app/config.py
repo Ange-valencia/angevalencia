@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60 * 24 * 30  # session longue pour mobiles
 
     # Délai affiché sur les fiches produits / avant commande (D3)
-    default_delivery_delay: str = "3 jours"
+    default_delivery_delay: str = "À confirmer"
 
     # Règle retours (D2) : jours de garde du colis
     collection_grace_days: int = 14
@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     brevo_api_url: str = "https://api.brevo.com/v3/smtp/email"
     brevo_sender_email: str = ""
     brevo_sender_name: str = "AngeValencia"
+
+    # Réponses IA génératives optionnelles. Désactivé par défaut; les secrets
+    # restent dans l'environnement serveur et ne sont jamais stockés en base.
+    assistant_ai_enabled: bool = False
+    assistant_ai_api_key: str = ""
+    assistant_ai_base_url: str = ""
+    assistant_ai_model: str = ""
+    assistant_ai_timeout_seconds: float = 8.0
 
     otp_expire_minutes: int = 10
     otp_resend_seconds: int = 60

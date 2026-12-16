@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from ..chat.robot import (build_order_text, generate_reply, get_robot_config,
-                          greeting_text, RobotReply)
+from ..chat.robot import (assistant_ai_ready, build_order_text, generate_reply,
+                          get_robot_config, greeting_text, RobotReply)
 from ..core.dependencies import require_admin, require_client
 from ..database import get_db
 from ..models import (CONVERSATION_MODES, ChatMessage, ChatRobotConfig,
@@ -524,6 +524,7 @@ def _config_out(db: Session) -> dict:
         "default_mode": cfg.default_mode,
         "greeting": cfg.greeting or greeting_text(db, _GreetingStub()),
         "greeting_is_default": cfg.greeting is None,
+        "generative_ai_configured": assistant_ai_ready(),
         "updated_at": _iso(cfg.updated_at),
     }
 

@@ -302,6 +302,32 @@ class _CommunicationCenterScreenState
             ],
           ),
           const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(
+                _config['generative_ai_configured'] == true
+                    ? Icons.auto_awesome
+                    : Icons.rule_outlined,
+                size: 16,
+                color: _config['generative_ai_configured'] == true
+                    ? AppColors.success
+                    : AppColors.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _config['generative_ai_configured'] == true
+                      ? 'IA conversationnelle configurée; les données de commande restent traitées localement.'
+                      : 'IA générative non configurée; réponses factuelles locales actives.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           const Text('Mode par défaut des nouvelles conversations :',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),

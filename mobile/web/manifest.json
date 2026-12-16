@@ -3,9 +3,9 @@
     "short_name": "AngeValencia",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#EAE2CE",
-    "theme_color": "#F57C00",
-    "description": "",
+    "background_color": "#F7F8FA",
+    "theme_color": "#F47721",
+    "description": "La boutique AngeValencia, simplement.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

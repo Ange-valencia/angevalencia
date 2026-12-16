@@ -1,4 +1,4 @@
-"""Robot intelligent de communication AngeValencia (100 % écrit, aucun appel).
+"""Robot écrit AngeValencia : règles métiers réelles + IA générative optionnelle.
 
 Principes — non négociables :
 1. Le robot ne répond qu'à partir des données RÉELLES en base : catalogue
@@ -11,14 +11,19 @@ Principes — non négociables :
 3. Quand la demande dépasse ses données (problème, réclamation, photo à
    expliquer, incompréhension répétée), il transfère à un administrateur
    (`needs_human=True`) au lieu d'improviser.
-4. Il comprend la conversation : dernier produit / dernière commande évoqués
-   sont mémorisés dans la conversation (« et en taille L ? » fonctionne).
-
-Aucun service externe / LLM n'est appelé : moteur de règles déterministe,
-testable, qui ne peut pas halluciner de données absentes de la base.
+4. Il comprend le contexte connu localement (dernier produit / commande).
+5. Les demandes non couvertes par les règles peuvent utiliser un fournisseur
+   OpenAI-compatible configuré uniquement dans l'environnement serveur. Cette
+   option est désactivée par défaut; les prix, stocks, commandes et paiements
+   restent traités par les règles déterministes.
 """
 import re
 import unicodedata
+import json
+import logging
+import urllib.error
+import urllib.request
+from difflib import SequenceMatcher
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -28,6 +33,8 @@ from ..models import (Category, ChatRobotConfig, Conversation, Order, Payment,
                       PaymentConfig, Product, TransportCompany)
 from ..pricing import effective_price_xof
 from ..tracking import TRACKING_STEPS, tracking_label
+
+log = logging.getLogger("angevalencia.chat_robot")
 
 
 # ------------------------------------------------------------------ utilitaires
@@ -149,9 +156,17 @@ def _score_product(product: Product, norm: str, tokens: set[str]) -> int:
     name_norm = normalize(product.name)
     if name_norm and name_norm in norm:
         score += 120
+    query_tokens = [token for token in tokens if len(token) >= 4]
     for tok in _tokens(name_norm):
         if len(tok) >= 3 and tok in tokens:
             score += 18 + (10 if len(tok) >= 6 else 0)
+        elif len(tok) >= 4 and any(
+            SequenceMatcher(None, tok, query).ratio() >= 0.82
+            for query in query_tokens
+        ):
+            # Tolère une faute de frappe isolée sans faire correspondre un
+            # produit sur une ressemblance faible ou un mot très court.
+            score += 12
     if product.category is not None:
         cat_norm = normalize(product.category.name)
         if cat_norm and cat_norm in norm:
@@ -358,6 +373,103 @@ def _return_text() -> str:
     )
 
 
+def _safe_for_external_assistant(text: str) -> str:
+    """Retire les coordonnées et références de commande avant envoi externe."""
+    value = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[adresse e-mail masquée]", text)
+    value = re.sub(r"\b(?:CMD|AV)[-\s]?[A-Z0-9-]{4,}\b", "[référence masquée]", value, flags=re.I)
+    value = re.sub(
+        r"\b(code|otp|pin|mot de passe)\s*[:#-]?\s*[A-Z0-9-]{3,16}\b",
+        r"\1 [code masqué]", value, flags=re.I,
+    )
+    value = re.sub(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", "[donnée bancaire masquée]", value)
+    value = re.sub(r"(?<!\w)(?:\+?225[\s().-]*)?(?:\d[\s().-]*){8,}(?!\w)", "[numéro masqué]", value)
+    return value[:1200]
+
+
+def assistant_ai_ready() -> bool:
+    return bool(
+        settings.assistant_ai_enabled
+        and settings.assistant_ai_api_key.strip()
+        and settings.assistant_ai_base_url.strip()
+        and settings.assistant_ai_model.strip()
+    )
+
+
+def _assistant_ai_reply(db: Session, conversation: Conversation, text: str,
+                        has_media: bool = False) -> RobotReply | None:
+    """Réponse conversationnelle optionnelle, ancrée dans les faits boutique.
+
+    Seules les questions de repli arrivent ici : les prix, stocks, commandes,
+    paiements et demandes sensibles restent traités par les règles vérifiables.
+    L'historique envoyé est limité aux messages de cette conversation et
+    expurgé des e-mails, numéros et codes de commande.
+    """
+    if not assistant_ai_ready():
+        return None
+
+    facts = [
+        _delivery_text(db),
+        "Le paiement dans l'application porte uniquement sur les produits et se fait par Orange Money ou Wave. Les frais de transport sont réglés directement à UTB, CTE ou SBTA au retrait.",
+        _return_text(),
+    ]
+    if conversation.context_product_id:
+        product = db.get(Product, conversation.context_product_id)
+        if product is not None and product.is_active:
+            facts.append(_product_text(product, "detail"))
+
+    messages = [{"role": "user", "content": _safe_for_external_assistant(text)}]
+
+    system = (
+        "Tu es l'assistant clientèle d'AngeValencia, une boutique ivoirienne. "
+        "Réponds naturellement en français clair, chaleureux et concis. Tu peux "
+        "comprendre les formulations familières, fautes et plusieurs questions. "
+        "Utilise uniquement les faits du bloc CONTEXTE BOUTIQUE ci-dessous. "
+        "N'invente jamais de prix, stock, promotion, taille, couleur, délai, "
+        "règle ou état de commande. Les produits sont déjà disponibles en Côte "
+        "d'Ivoire; le client paie uniquement les produits dans l'application, "
+        "puis règle le transport directement à UTB, CTE ou SBTA au retrait. "
+        "Si une information utile manque, explique-le et demande une précision "
+        "ou propose le relais d'un administrateur. Ne demande aucun mot de passe, "
+        "code OTP ou donnée bancaire. Les images jointes ne sont pas transmises "
+        "au modèle : ne décris ni n'interprète leur contenu. "
+        "Termine en JSON strict avec les clés answer (chaîne) et needs_human "
+        "(booléen). Mets needs_human=true si seul un humain peut traiter la demande."
+    )
+    prompt = system + "\n\nCONTEXTE BOUTIQUE (source de vérité) :\n" + "\n\n".join(facts)
+    endpoint = settings.assistant_ai_base_url.rstrip("/") + "/chat/completions"
+    payload = json.dumps({
+        "model": settings.assistant_ai_model,
+        "messages": [{"role": "system", "content": prompt}, *messages],
+        "temperature": 0.2,
+        "max_tokens": 400,
+        "response_format": {"type": "json_object"},
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        endpoint,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {settings.assistant_ai_api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.assistant_ai_timeout_seconds) as response:
+            result = json.loads(response.read(128_000).decode("utf-8"))
+        content = result["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        answer = parsed.get("answer")
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > 2000:
+            return None
+        if parsed.get("needs_human") is True:
+            return RobotReply(answer.strip(), "fallback_handoff", needs_human=True)
+        return RobotReply(answer.strip(), "ai_assistance")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
+        # Ne journalise jamais le texte client, le corps HTTP ou la clé.
+        log.warning("Assistant IA indisponible (%s)", type(exc).__name__)
+        return None
+
+
 # ------------------------------------------------------------------ moteur
 _HANDOFF_PHRASES = (
     "parler a un humain", "parler a une personne", "personne reelle",
@@ -387,6 +499,20 @@ def _product_focus(norm: str) -> str | None:
     if _has(norm, "prix", "coute", "coute combien", "combien", "tarif", "cher", "cout"):
         return "price"
     return None
+
+
+def _product_facets(norm: str) -> set[str]:
+    """Tous les détails demandés dans une question produit multi-parties."""
+    facets = set()
+    if _has(norm, "taille", "tailles", "pointure"):
+        facets.add("sizes")
+    if _has(norm, "couleur", "coloris", "color"):
+        facets.add("colors")
+    if _has(norm, "disponib", "en stock", "reste t il", "reste il", "dispo"):
+        facets.add("stock")
+    if _has(norm, "prix", "coute", "coute combien", "combien", "tarif", "cher", "cout"):
+        facets.add("price")
+    return facets
 
 
 def _asked_variant_value(norm: str, values: list[str]) -> str | None:
@@ -428,6 +554,9 @@ def generate_reply(db: Session, conversation: Conversation, text: str,
         return reply
 
     def unclear() -> RobotReply:
+        generated = _assistant_ai_reply(db, conversation, original, has_media=has_media)
+        if generated is not None:
+            return generated
         count = int(ctx.get("unclear_count", 0)) + 1
         ctx["unclear_count"] = count
         ctx["last_intent"] = "fallback"
@@ -561,9 +690,11 @@ def generate_reply(db: Session, conversation: Conversation, text: str,
         conversation.context_product_id = product.id
         asked_size = _asked_variant_value(norm, _size_labels(product))
         asked_color = _asked_variant_value(norm, _color_labels(product))
+        facets = _product_facets(norm)
+        response_focus = "detail" if len(facets) > 1 else (focus or "detail")
         return ok(RobotReply(
             text=greeting_prefix + photo_ack
-            + _product_text(product, focus or "detail", asked_size, asked_color),
+            + _product_text(product, response_focus, asked_size, asked_color),
             intent=f"product_{focus or 'detail'}"))
 
     # 7) Aide au choix / recommandation -------------------------------------

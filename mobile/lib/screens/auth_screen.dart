@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../theme.dart';
+import '../widgets/brand_mark.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -166,11 +167,7 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(
-                    Icons.directions_boat_filled,
-                    size: 64,
-                    color: AppColors.orange,
-                  ),
+                  const Center(child: BrandMark(size: 76)),
                   const SizedBox(height: 8),
                   Text(
                     'AngeValencia',

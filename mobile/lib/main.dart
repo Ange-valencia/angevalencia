@@ -22,6 +22,7 @@ import 'core/web_back_bridge.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'theme.dart';
+import 'widgets/brand_mark.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -262,11 +263,7 @@ class _SplashScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.directions_boat_filled,
-              size: 72,
-              color: AppColors.orange,
-            ),
+            const BrandMark(size: 82),
             const SizedBox(height: 16),
             Text(
               'AngeValencia',

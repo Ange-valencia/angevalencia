@@ -665,7 +665,7 @@ def robot_inventory_apply(session_id: int, db: Session = Depends(get_db), admin:
     return _session_out(session)
 
 
-# ------------------------------------------------------------------ rapports quotidiens / mensuels
+# ------------------------------------------------------------------ rapports périodiques
 def _report(db: Session, start: datetime, end: datetime, label: str) -> dict:
     base = [StockMovement.created_at >= start, StockMovement.created_at < end]
     total = db.query(func.count(StockMovement.id)).filter(*base).scalar() or 0
@@ -728,3 +728,14 @@ def robot_report_monthly(month: str | None = None, db: Session = Depends(get_db)
     else:
         end = datetime(start.year, start.month + 1, 1, tzinfo=timezone.utc)
     return _report(db, start, end, f"{start.year}-{start.month:02d}")
+
+
+@router.get("/reports/weekly")
+def robot_report_weekly(date: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Rapport de la semaine ISO contenant la date demandée (ou aujourd'hui)."""
+    day = (datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+           if date else utcnow())
+    monday = day.date() - timedelta(days=day.weekday())
+    start = datetime.combine(monday, time.min, tzinfo=timezone.utc)
+    end = start + timedelta(days=7)
+    return _report(db, start, end, f"{start.date().isoformat()} → {(end - timedelta(days=1)).date().isoformat()}")

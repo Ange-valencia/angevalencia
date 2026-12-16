@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../theme.dart';
+import '../widgets/brand_mark.dart';
 import 'external_links.dart';
 
 class RemoteFileSelectorRequest {
@@ -50,9 +51,7 @@ class RemoteShell extends StatefulWidget {
 }
 
 class _RemoteShellState extends State<RemoteShell> {
-  static const _trustedHosts = {
-    '2-29-14-242.sslip.io',
-  };
+  static const _trustedHosts = {'2-29-14-242.sslip.io'};
 
   late final WebViewController _controller;
   Timer? _loadTimer;
@@ -318,11 +317,7 @@ class _RemoteShellState extends State<RemoteShell> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.directions_boat_filled,
-                              size: 64,
-                              color: AppColors.orange,
-                            ),
+                            const BrandMark(size: 76),
                             const SizedBox(height: 16),
                             Text(
                               widget.appName,

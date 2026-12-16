@@ -10,6 +10,7 @@ import '../core/catalog_seed.dart';
 import '../core/responsive.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/brand_mark.dart';
 import '../widgets/product_card.dart';
 import 'notifications_screen.dart';
 import 'product_detail_screen.dart';
@@ -308,6 +309,8 @@ class _HomeHeaderState extends State<_HomeHeader> with WidgetsBindingObserver {
                 onPressed: widget.onMenu,
               ),
               const SizedBox(width: 12),
+              const BrandMark(size: 42),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -875,11 +878,7 @@ class _CategoryDrawer extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(
-                    Icons.checkroom,
-                    color: AppColors.orange,
-                    size: 22,
-                  ),
+                  const BrandMark(size: 30),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/admin_auth.dart';
 import '../theme.dart';
+import '../widgets/brand_mark.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -59,8 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.directions_boat_filled,
-                    size: 56, color: AppColors.orange),
+                const Center(child: BrandMark(size: 72)),
                 const SizedBox(height: 12),
                 Text(
                   'AngeValencia\nAdministration',

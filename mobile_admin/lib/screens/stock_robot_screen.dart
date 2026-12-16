@@ -39,6 +39,7 @@ class _StockRobotScreenState extends State<StockRobotScreen>
   List<dynamic> _anomalies = [];
   List<dynamic> _returns = [];
   Map<String, dynamic> _daily = {};
+  Map<String, dynamic> _weekly = {};
   Map<String, dynamic> _monthly = {};
 
   static const _tabs = [
@@ -109,6 +110,7 @@ class _StockRobotScreenState extends State<StockRobotScreen>
         _get<List<dynamic>>(api, '$base/anomalies', silent ? _anomalies : []),
         _get<List<dynamic>>(api, '$base/returns', silent ? _returns : []),
         _get<Map<String, dynamic>>(api, '$base/reports/daily', silent ? _daily : {}),
+        _get<Map<String, dynamic>>(api, '$base/reports/weekly', silent ? _weekly : {}),
         _get<Map<String, dynamic>>(api, '$base/reports/monthly', silent ? _monthly : {}),
       ]);
       if (!mounted) return;
@@ -127,7 +129,8 @@ class _StockRobotScreenState extends State<StockRobotScreen>
         _anomalies = results[10] as List<dynamic>;
         _returns = results[11] as List<dynamic>;
         _daily = results[12] as Map<String, dynamic>;
-        _monthly = results[13] as Map<String, dynamic>;
+        _weekly = results[13] as Map<String, dynamic>;
+        _monthly = results[14] as Map<String, dynamic>;
         _loading = false;
         _error = null;
       });
@@ -534,6 +537,9 @@ class _StockRobotScreenState extends State<StockRobotScreen>
       children: [
         const _SectionTitle('Rapport quotidien', Icons.today_outlined),
         _reportCard(_daily),
+        const SizedBox(height: 16),
+        const _SectionTitle('Rapport hebdomadaire', Icons.view_week_outlined),
+        _reportCard(_weekly),
         const SizedBox(height: 16),
         const _SectionTitle('Rapport mensuel', Icons.calendar_month_outlined),
         _reportCard(_monthly),
