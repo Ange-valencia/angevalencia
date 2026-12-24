@@ -207,6 +207,8 @@ class ProductOut(BaseModel):
     colors: list[ProductColorOut] = []
     average_rating: float | None = None
     review_count: int = 0
+    # Répartition du nombre d'avis par note ("1".."5"), avis masqués exclus.
+    rating_distribution: dict[str, int] = {}
     # robot intelligent de stock
     stock_tracking: bool = False
     stock_on_hand: int = 0
@@ -395,6 +397,8 @@ class ReviewIn(BaseModel):
     product_id: int
     rating: int = Field(ge=1, le=5, description="Note de 1 à 5 étoiles")
     comment: str | None = Field(default=None, max_length=1000)
+    # Identité publique facultative : jamais d'e-mail ni de téléphone.
+    public_name: str | None = Field(default=None, max_length=80)
 
 
 class ReviewOut(BaseModel):
@@ -403,7 +407,31 @@ class ReviewOut(BaseModel):
     rating: int
     comment: str | None = None
     user_name: str
+    verified_purchase: bool = True
     created_at: datetime | None = None
+
+
+class ReviewSummaryOut(BaseModel):
+    """Synthèse publique affichée sur la fiche produit."""
+    product_id: int
+    average: float | None = None
+    count: int = 0
+    distribution: dict[str, int] = {}
+
+
+class ReviewEligibilityOut(BaseModel):
+    """Droit de noter : achat payé et récupéré, un seul avis par produit."""
+    product_id: int
+    eligible: bool
+    reason: str = ""
+    order_id: int | None = None
+    purchased_at: datetime | None = None
+    review: ReviewOut | None = None
+
+
+class ReviewModerationIn(BaseModel):
+    is_hidden: bool
+    reason: str | None = Field(default=None, max_length=500)
 
 
 # ---------------------------------------------------------------- notifications
@@ -413,6 +441,7 @@ class NotificationOut(BaseModel):
     title: str
     body: str | None = None
     is_read: bool
+    product_id: int | None = None
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}

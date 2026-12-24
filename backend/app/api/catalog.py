@@ -28,19 +28,34 @@ _active = require_client
 
 
 def _attach_review_stats(db: Session, products: list[Product]) -> None:
-    """Attache `review_count` et `average_rating` (attributs transitoires)."""
+    """Attache note moyenne, nombre d'avis et répartition (avis publics only).
+
+    Les avis masqués par la modération sont exclus des trois indicateurs pour
+    rester cohérents avec la liste publique `/api/reviews/products/{id}`.
+    """
     if not products:
         return
+    visible = (Review.is_hidden == False)  # noqa: E712
+    ids = [p.id for p in products]
     rows = (db.query(Review.product_id, func.count(Review.id), func.avg(Review.rating))
-            .filter(Review.product_id.in_([p.id for p in products]))
+            .filter(Review.product_id.in_(ids), visible)
             .group_by(Review.product_id)
             .all())
     stats = {pid: (int(count), round(float(avg), 2) if avg is not None else None)
              for pid, count, avg in rows}
+    buckets = (db.query(Review.product_id, Review.rating, func.count(Review.id))
+               .filter(Review.product_id.in_(ids), visible)
+               .group_by(Review.product_id, Review.rating)
+               .all())
+    distribution: dict[int, dict[str, int]] = {}
+    for pid, rating, count in buckets:
+        distribution.setdefault(pid, {})[str(rating)] = int(count)
     for p in products:
         count, avg = stats.get(p.id, (0, None))
         p.review_count = count
         p.average_rating = avg
+        p.rating_distribution = {str(n): distribution.get(p.id, {}).get(str(n), 0)
+                                 for n in range(1, 6)}
 
 
 def _shuffled_page(db: Session, query, seed: int, limit: int, offset: int) -> list[Product]:

@@ -13,6 +13,7 @@ import 'clients_screen.dart';
 import 'orders_screen.dart';
 import 'payment_settings_screen.dart';
 import 'products_screen.dart';
+import 'reviews_screen.dart';
 import 'stock_robot_screen.dart';
 import 'suppliers_screen.dart';
 import 'transport_network_screen.dart';
@@ -120,6 +121,16 @@ class DashboardScreen extends StatelessWidget {
                 onTap:
                     () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const OrdersScreen()),
+                    ),
+              ),
+              _Tile(
+                icon: Icons.rate_review_outlined,
+                label: 'Avis clients',
+                subtitle: 'Notes, modération & stats',
+                color: const Color(0xFFD95D0B),
+                onTap:
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ReviewsScreen()),
                     ),
               ),
               _Tile(

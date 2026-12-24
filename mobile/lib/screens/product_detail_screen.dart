@@ -10,6 +10,7 @@ import '../models.dart';
 import '../providers/cart_provider.dart';
 import '../providers/chat_provider.dart';
 import '../theme.dart';
+import '../widgets/rating_stars.dart';
 import 'support_chat_screen.dart';
 
 class ProductDetailScreen extends StatefulWidget {
@@ -29,6 +30,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   bool _eligible = false;
   ProductReview? _myReview;
   String? _reviewsError;
+  String? _eligibilityReason;
+  String _sort = 'recent';
+  ReviewSummary? _summary;
 
   int _formRating = 0;
   final _commentCtrl = TextEditingController();
@@ -55,10 +59,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> _loadReviews() async {
     final api = context.read<ApiClient>();
     try {
+      final results = await Future.wait([
+        api.get(
+          '/reviews/products/${widget.product.id}',
+          query: {'sort': _sort},
+        ),
+        api.get('/reviews/products/${widget.product.id}/summary'),
+      ]);
       final reviews =
-          (await api.get('/reviews/products/${widget.product.id}') as List)
-              .map((r) => ProductReview.fromJson(r))
-              .toList();
+          (results[0] as List).map((r) => ProductReview.fromJson(r)).toList();
+      _summary = ReviewSummary.fromJson(results[1] as Map<String, dynamic>);
       Map<String, dynamic>? mine;
       try {
         mine =
@@ -71,6 +81,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       setState(() {
         _reviews = reviews;
         _eligible = mine?['eligible'] == true;
+        _eligibilityReason = mine?['reason'] as String?;
         final mineReview = mine?['review'];
         _myReview =
             mineReview != null ? ProductReview.fromJson(mineReview) : null;
@@ -115,19 +126,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Merci pour votre avis !')));
-      // recharge la liste + met à jour mon avis (recalcule aussi la moyenne affichée)
-      final reviews =
-          (await context.read<ApiClient>().get(
-                    '/reviews/products/${widget.product.id}',
-                  )
-                  as List)
-              .map((r) => ProductReview.fromJson(r))
-              .toList();
+      // Recharge liste, répartition et moyenne depuis le serveur.
+      await _loadReviews();
       if (!mounted) return;
-      setState(() {
-        _reviews = reviews;
-        _myReview = ProductReview.fromJson(created);
-      });
+      setState(() => _myReview = ProductReview.fromJson(created));
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.statusCode == 403) {
@@ -148,15 +150,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     }
   }
 
-  double get _average {
-    if (_reviews.isEmpty) return widget.product.averageRating ?? 0;
-    final sum = _reviews.fold<int>(0, (acc, r) => acc + r.rating);
-    return sum / _reviews.length;
-  }
+  double get _average => _summary?.average ?? widget.product.averageRating ?? 0;
 
-  int get _reviewCount {
-    if (_reviews.isNotEmpty) return _reviews.length;
-    return widget.product.reviewCount;
+  int get _reviewCount => _summary?.count ?? widget.product.reviewCount;
+
+  Map<String, int> get _distribution =>
+      _summary?.distribution.isNotEmpty == true
+          ? _summary!.distribution
+          : widget.product.ratingDistribution;
+
+  Future<void> _changeSort(String? value) async {
+    if (value == null || value == _sort) return;
+    setState(() => _sort = value);
+    await _loadReviews();
   }
 
   Future<void> _askAboutProduct() async {
@@ -319,12 +325,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   reviews: _reviews,
                   count: _reviewCount,
                   average: _average,
+                  distribution: _distribution,
                   eligible: _eligible,
+                  eligibilityReason: _eligibilityReason,
+                  sort: _sort,
                   myReview: _myReview,
                   error: _reviewsError,
                   formRating: _formRating,
                   commentCtrl: _commentCtrl,
                   submitting: _submitting,
+                  onSortChanged: _changeSort,
                   onRatingChanged: (v) => setState(() => _formRating = v),
                   onRetry: _loadReviews,
                   onSubmit: _submitReview,
@@ -601,45 +611,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 }
 
-/// Étoiles affichées (note de 1 à 5, arrondie au demi le plus proche).
-class _Stars extends StatelessWidget {
-  const _Stars({
-    required this.rating,
-    this.size = 18,
-    this.onTap,
-    this.tappable = false,
-  });
-
-  final double rating;
-  final double size;
-  final ValueChanged<int>? onTap;
-  final bool tappable;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(5, (i) {
-        final filled = rating >= i + 1;
-        final half = !filled && rating > i && rating < i + 1;
-        final star = GestureDetector(
-          onTap: tappable && onTap != null ? () => onTap!(i + 1) : null,
-          child: Icon(
-            half
-                ? Icons.star_half
-                : filled
-                ? Icons.star
-                : Icons.star_border,
-            size: size,
-            color: filled || half ? AppColors.orangeDark : AppColors.textMuted,
-          ),
-        );
-        return Padding(padding: const EdgeInsets.only(right: 2), child: star);
-      }),
-    );
-  }
-}
-
 class _RatingSummary extends StatelessWidget {
   const _RatingSummary({required this.average, required this.count});
 
@@ -657,7 +628,7 @@ class _RatingSummary extends StatelessWidget {
     final a = average.toDouble();
     return Row(
       children: [
-        _Stars(rating: a, size: 16),
+        RatingStars(rating: a, size: 16),
         const SizedBox(width: 6),
         Text(
           a.toStringAsFixed(1),
@@ -684,12 +655,16 @@ class _ReviewSection extends StatelessWidget {
     required this.reviews,
     required this.count,
     required this.average,
+    required this.distribution,
     required this.eligible,
+    this.eligibilityReason,
+    required this.sort,
     required this.myReview,
     required this.error,
     required this.formRating,
     required this.commentCtrl,
     required this.submitting,
+    required this.onSortChanged,
     required this.onRatingChanged,
     required this.onRetry,
     required this.onSubmit,
@@ -699,12 +674,16 @@ class _ReviewSection extends StatelessWidget {
   final List<ProductReview> reviews;
   final int count;
   final double average;
+  final Map<String, int> distribution;
   final bool eligible;
+  final String? eligibilityReason;
+  final String sort;
   final ProductReview? myReview;
   final String? error;
   final int formRating;
   final TextEditingController commentCtrl;
   final bool submitting;
+  final ValueChanged<String?> onSortChanged;
   final ValueChanged<int> onRatingChanged;
   final VoidCallback onRetry;
   final VoidCallback onSubmit;
@@ -756,6 +735,37 @@ class _ReviewSection extends StatelessWidget {
         else ...[
           _RatingSummary(average: average, count: count),
           const SizedBox(height: 12),
+          if (count > 0)
+            _ReviewBreakdown(distribution: distribution, count: count),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Text(
+                'Trier :',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(width: 8),
+              DropdownButton<String>(
+                value: sort,
+                items: const [
+                  DropdownMenuItem(
+                    value: 'recent',
+                    child: Text('Les plus récents'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'highest',
+                    child: Text('Les mieux notés'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'lowest',
+                    child: Text('Les moins bien notés'),
+                  ),
+                ],
+                onChanged: onSortChanged,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
           for (final r in reviews)
             Container(
               margin: const EdgeInsets.only(bottom: 10),
@@ -767,7 +777,25 @@ class _ReviewSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Stars(rating: r.rating.toDouble(), size: 15),
+                  Row(
+                    children: [
+                      RatingStars(rating: r.rating.toDouble(), size: 15),
+                      const SizedBox(width: 6),
+                      Text(
+                        ratingLabel(r.rating),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (r.verifiedPurchase)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: VerifiedPurchaseBadge(),
+                    ),
                   const SizedBox(height: 6),
                   Text(
                     r.comment?.isNotEmpty == true ? r.comment! : '',
@@ -798,10 +826,11 @@ class _ReviewSection extends StatelessWidget {
               color: AppColors.orange.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Text(
-              'Vous pourrez laisser un avis après avoir acheté et reçu ce produit '
-              '(commande livrée).',
-              style: TextStyle(
+            child: Text(
+              eligibilityReason?.isNotEmpty == true
+                  ? eligibilityReason!
+                  : 'Vous pourrez laisser un avis après avoir acheté et reçu ce produit (commande livrée).',
+              style: const TextStyle(
                 fontSize: 13,
                 color: AppColors.textMuted,
                 height: 1.4,
@@ -830,12 +859,24 @@ class _ReviewSection extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _Stars(
+                RatingStars(
                   rating: formRating.toDouble(),
                   size: 26,
                   tappable: true,
                   onTap: onRatingChanged,
                 ),
+                if (formRating > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      ratingLabel(formRating),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.orangeDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: commentCtrl,
@@ -870,6 +911,69 @@ class _ReviewSection extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Répartition des notes sur 5 étoiles (barettes lisibles sur mobile).
+class _ReviewBreakdown extends StatelessWidget {
+  const _ReviewBreakdown({required this.distribution, required this.count});
+
+  final Map<String, int> distribution;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.beigeDark.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          for (var star = 5; star >= 1; star--)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 34,
+                    child: Text(
+                      '$star ★',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.orangeDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      value:
+                          count == 0 ? 0 : (distribution['$star'] ?? 0) / count,
+                      minHeight: 6,
+                      backgroundColor: AppColors.beigeDark,
+                      color: AppColors.orange,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '${distribution['$star'] ?? 0}',
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -688,3 +688,121 @@ String chatModeLabel(String mode) => switch (mode) {
   'assistance' => 'Mode assistance',
   _ => 'Mode humain',
 };
+
+// ---------------------------------------------------------------------- avis
+/// Avis client tel que renvoyé par `GET /api/admin/reviews`.
+class Review {
+  final int id;
+  final int productId;
+  final String productName;
+  final int rating;
+  final String? ratingLabel;
+  final String? comment;
+  final String userName;
+  final bool verifiedPurchase;
+  final bool isHidden;
+  final String? hiddenReason;
+  final DateTime? createdAt;
+
+  Review({
+    required this.id,
+    required this.productId,
+    required this.productName,
+    required this.rating,
+    this.ratingLabel,
+    this.comment,
+    required this.userName,
+    this.verifiedPurchase = false,
+    this.isHidden = false,
+    this.hiddenReason,
+    this.createdAt,
+  });
+
+  factory Review.fromJson(Map<String, dynamic> json) => Review(
+    id: json['id'],
+    productId: json['product_id'],
+    productName: json['product_name'] ?? 'Produit',
+    rating: json['rating'],
+    ratingLabel: json['rating_label'],
+    comment: json['comment'],
+    userName: json['user_name'] ?? 'Client AngeValencia',
+    verifiedPurchase: json['verified_purchase'] ?? false,
+    isHidden: json['is_hidden'] ?? false,
+    hiddenReason: json['hidden_reason'],
+    createdAt:
+        json['created_at'] != null
+            ? DateTime.tryParse(json['created_at'])
+            : null,
+  );
+}
+
+/// Statistiques publiques par produit (avis masqués exclus côté serveur).
+class ReviewStats {
+  final int productId;
+  final String productName;
+  final int count;
+  final double? average;
+  final Map<String, int> distribution;
+
+  ReviewStats({
+    required this.productId,
+    required this.productName,
+    required this.count,
+    this.average,
+    this.distribution = const {},
+  });
+
+  factory ReviewStats.fromJson(Map<String, dynamic> json) => ReviewStats(
+    productId: json['product_id'],
+    productName: json['product_name'] ?? 'Produit',
+    count: json['count'] ?? 0,
+    average:
+        json['average'] != null ? (json['average'] as num).toDouble() : null,
+    distribution: (json['distribution'] as Map<String, dynamic>? ?? const {})
+        .map((key, value) => MapEntry(key, (value as num).toInt())),
+  );
+}
+
+/// Payload complet de `GET /api/admin/reviews`.
+class ReviewBoard {
+  final List<Review> reviews;
+  final List<ReviewStats> stats;
+  final int total;
+  final int hiddenCount;
+  final double? averageAll;
+
+  ReviewBoard({
+    required this.reviews,
+    required this.stats,
+    required this.total,
+    this.hiddenCount = 0,
+    this.averageAll,
+  });
+
+  factory ReviewBoard.fromJson(Map<String, dynamic> json) => ReviewBoard(
+    reviews:
+        ((json['reviews'] ?? []) as List)
+            .map((r) => Review.fromJson(r))
+            .toList(),
+    stats:
+        ((json['stats'] ?? []) as List)
+            .map((s) => ReviewStats.fromJson(s))
+            .toList(),
+    total: json['total'] ?? 0,
+    hiddenCount: json['hidden_count'] ?? 0,
+    averageAll:
+        json['average_all'] != null
+            ? (json['average_all'] as num).toDouble()
+            : null,
+  );
+}
+
+const reviewRatingLabels = <int, String>{
+  1: 'Très déçu',
+  2: 'Déçu',
+  3: 'Correct',
+  4: 'Très bien',
+  5: 'Excellent',
+};
+
+String reviewRatingLabel(int rating) => reviewRatingLabels[rating] ?? '';

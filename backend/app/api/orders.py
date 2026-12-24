@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -250,10 +250,29 @@ def _confirm_product_payment(db: Session, order: Order, payment: Payment) -> Non
 
 
 @router.get("", response_model=list[OrderOut])
-def list_orders(user: User = Depends(require_client), db: Session = Depends(get_db)):
+def list_orders(status: str | None = Query(None, description="Statut logistique exact"),
+                tracking_status: str | None = Query(None, description="Étape de suivi client"),
+                pending_only: bool = Query(False, description="Commandes créées mais non payées"),
+                user: User = Depends(require_client), db: Session = Depends(get_db)):
+    """Historique du client : filtres additifs, rétrocompatibles.
+
+    Sans paramètre, la réponse est exactement celle d'avant (toutes les
+    commandes, id décroissant). Les filtres sont appliqués sur le statut de
+    suivi calculé, pour inclure les anciennes commandes au vocabulaire legacy.
+    """
     orders = (db.query(Order)
               .filter(Order.user_id == user.id)
               .order_by(Order.id.desc()).all())
+    if status is not None:
+        orders = [o for o in orders if o.status == status]
+    if tracking_status is not None:
+        orders = [o for o in orders if o.tracking_status == tracking_status]
+    if pending_only:
+        orders = [o for o in orders
+                  if o.paid_at is None
+                  and o.status != "annulee"
+                  and not any(p.type == "product" and p.status == "success"
+                              for p in o.payments)]
     return [OrderOut.model_validate(o) for o in orders]
 
 
@@ -264,6 +283,46 @@ def order_detail(order_id: int, user: User = Depends(require_client),
     if order is None or order.user_id != user.id:
         raise HTTPException(404, "Commande introuvable")
     return OrderOut.model_validate(order)
+
+
+@router.post("/{order_id}/cancel")
+def cancel_pending_order(order_id: int, user: User = Depends(require_client),
+                         db: Session = Depends(get_db)):
+    """Annulation client d'une commande non payée (règles commerciales D2).
+
+    Ne touche jamais à un paiement confirmé : aucune commande payée, en
+    préparation, remise au transporteur ou récupérée ne peut être annulée ici.
+    Le stock réservé est libéré exactement comme pour une annulation admin.
+    """
+    order = db.get(Order, order_id)
+    if order is None or order.user_id != user.id:
+        raise HTTPException(404, "Commande introuvable")
+    paid = (order.paid_at is not None or
+            any(p.type == "product" and p.status == "success" for p in order.payments))
+    if paid:
+        raise HTTPException(409, "Commande payée : annulation impossible depuis l'espace client")
+    if order.status not in ("commande_recue", "confirmee", "annulee"):
+        raise HTTPException(409, "Cette commande n'est plus annulable")
+    if order.status == "annulee":
+        return {"id": order.id, "status": order.status, "message": "Commande déjà annulée"}
+
+    previous_status = order.status
+    stock_engine.cancel_order(db, order, actor=user,
+                              reason="Annulation client (commande en attente de paiement)",
+                              prior_status=previous_status)
+    order.status = "annulee"
+    db.add(OrderStatusHistory(
+        order_id=order.id, status="annulee",
+        note="Annulée par le client avant paiement confirmé",
+    ))
+    set_tracking_status(db, order, "annulee", actor=user,
+                        note="Commande annulée par le client avant paiement")
+    _create_notification(db, user.id, order.id, "Commande annulée",
+                         f"La commande {order.code} a été annulée. "
+                         "Aucun montant n'a été débité par AngeValencia.",
+                         ntype="order_cancelled")
+    db.commit()
+    return {"id": order.id, "status": order.status, "message": "Commande annulée"}
 
 
 @router.post("/{order_id}/pay-shipping")

@@ -119,26 +119,19 @@ class ProductCard extends StatelessWidget {
                         ),
                       ],
                       SizedBox(height: compact ? 7 : 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              compact ? 'Découvrir' : 'Voir le produit',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: compact ? 11 : 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.orangeDark,
-                              ),
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: compact ? 15 : 17,
+                      SizedBox(
+                        width: double.infinity,
+                        child: Text(
+                          'Achetez',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: compact ? 11 : 12,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.orangeDark,
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   ),

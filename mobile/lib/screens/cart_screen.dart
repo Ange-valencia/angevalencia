@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/cart_provider.dart';
 import '../theme.dart';
 import 'checkout_screen.dart';
+import 'orders_screen.dart';
 
 class CartScreen extends StatelessWidget {
   const CartScreen({super.key});
@@ -17,6 +18,50 @@ class CartScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Mon panier')),
       body: Column(
         children: [
+          InkWell(
+            onTap:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder:
+                        (_) => const OrdersScreen(
+                          initialFilter: 'pending',
+                          title: 'En attente de paiement',
+                        ),
+                  ),
+                ),
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.orangeSoft,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppColors.orange.withValues(alpha: 0.3),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.payment_outlined,
+                    color: AppColors.orangeDark,
+                    size: 22,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Commande déjà créée en attente de paiement ? '
+                      'Retrouvez-la ici — le panier n’est pas encore validé.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: AppColors.orangeDark),
+                ],
+              ),
+            ),
+          ),
           Expanded(
             child:
                 cart.isEmpty

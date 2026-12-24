@@ -6,6 +6,7 @@ import '../models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../theme.dart';
+import 'orders_screen.dart';
 import 'support_chat_screen.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -137,6 +138,32 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          _ShortcutTile(
+            icon: Icons.shopping_bag_outlined,
+            title: 'Mes achats',
+            subtitle: 'Historique, détails, transporteurs et avis à donner',
+            onTap:
+                () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const OrdersScreen())),
+          ),
+          const SizedBox(height: 12),
+          _ShortcutTile(
+            icon: Icons.payment_outlined,
+            title: 'En attente de paiement',
+            subtitle: 'Reprendre ou annuler une commande déjà créée',
+            onTap:
+                () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder:
+                        (_) => const OrdersScreen(
+                          initialFilter: 'pending',
+                          title: 'En attente de paiement',
+                        ),
+                  ),
+                ),
           ),
           const SizedBox(height: 16),
           InkWell(
@@ -271,4 +298,67 @@ class _AccountScreenState extends State<AccountScreen> {
       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
     ),
   );
+}
+
+/// Raccourci personnel fidèle à l'identité orange et blanc.
+class _ShortcutTile extends StatelessWidget {
+  const _ShortcutTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.beigeLight,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.beigeDark),
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: AppColors.orange.withValues(alpha: 0.15),
+              child: Icon(icon, color: AppColors.orangeDark),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: AppColors.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
 }

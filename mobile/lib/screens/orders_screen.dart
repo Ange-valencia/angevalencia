@@ -4,12 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/order_filters.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'order_detail_screen.dart';
 
+/// Rubrique « Mes achats ». Le même écran sert de vue « En attente de paiement »
+/// quand `initialFilter` vaut `pending` (aucun nouvel onglet, nav intacte).
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  const OrdersScreen({
+    super.key,
+    this.initialFilter = 'all',
+    this.title = 'Mes achats',
+  });
+
+  final String initialFilter;
+  final String title;
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
@@ -22,10 +32,12 @@ class _OrdersScreenState extends State<OrdersScreen>
   bool _loading = true;
   bool _fetching = false;
   Timer? _timer;
+  late String _filter;
 
   @override
   void initState() {
     super.initState();
+    _filter = widget.initialFilter;
     WidgetsBinding.instance.addObserver(this);
     _load();
     // Actualisation douce : le client voit le nouveau statut sans réinstaller
@@ -83,11 +95,71 @@ class _OrdersScreenState extends State<OrdersScreen>
     );
   }
 
+  Future<void> _cancel(Order order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Annuler cette commande ?'),
+            content: Text(
+              'La commande ${order.code} est en attente de paiement. '
+              'Aucun montant ne sera débité. Cette action est définitive.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Conserver'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Annuler la commande'),
+              ),
+            ],
+          ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<ApiClient>().post('/orders/${order.id}/cancel');
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Commande annulée')));
+      await _load(silent: true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Mes commandes')),
-      body: _buildBody(),
+      appBar: AppBar(title: Text(widget.title)),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 48,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              children: [
+                for (final f in orderFilters) ...[
+                  FilterChip(
+                    label: Text(f.label),
+                    selected: _filter == f.key,
+                    onSelected: (_) => setState(() => _filter = f.key),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
@@ -118,7 +190,10 @@ class _OrdersScreenState extends State<OrdersScreen>
       );
     }
 
-    final orders = _orders ?? const <Order>[];
+    final orders =
+        (_orders ?? const <Order>[])
+            .where((o) => matchesOrderFilter(o, _filter))
+            .toList();
     return RefreshIndicator(
       onRefresh: () => _load(silent: true),
       child: ListView.separated(
@@ -126,15 +201,25 @@ class _OrdersScreenState extends State<OrdersScreen>
         itemCount: orders.isEmpty ? 2 : orders.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
-          if (index == 0) return const _TrackingIntroCard();
+          if (index == 0) return _TrackingIntroCard(filter: _filter);
           if (orders.isEmpty) {
-            return const Padding(
-              padding: EdgeInsets.only(top: 28),
-              child: Center(child: Text('Aucune commande pour le moment')),
+            return Padding(
+              padding: const EdgeInsets.only(top: 28),
+              child: Center(
+                child: Text(
+                  _filter == 'pending'
+                      ? 'Aucune commande en attente de paiement'
+                      : 'Aucune commande pour ce filtre',
+                ),
+              ),
             );
           }
           final order = orders[index - 1];
-          return _OrderTile(order: order, onTrack: () => _open(order));
+          return _OrderTile(
+            order: order,
+            onTrack: () => _open(order),
+            onCancel: isPendingPayment(order) ? () => _cancel(order) : null,
+          );
         },
       ),
     );
@@ -142,10 +227,13 @@ class _OrdersScreenState extends State<OrdersScreen>
 }
 
 class _TrackingIntroCard extends StatelessWidget {
-  const _TrackingIntroCard();
+  const _TrackingIntroCard({required this.filter});
+
+  final String filter;
 
   @override
   Widget build(BuildContext context) {
+    final pending = filter == 'pending';
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -156,26 +244,34 @@ class _TrackingIntroCard extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.local_shipping_outlined, color: Colors.white, size: 28),
-          SizedBox(width: 12),
+          Icon(
+            pending ? Icons.payment_outlined : Icons.local_shipping_outlined,
+            color: Colors.white,
+            size: 28,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Suivre ma commande',
-                  style: TextStyle(
+                  pending ? 'Commandes en attente de paiement' : 'Mes achats',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                SizedBox(height: 3),
+                const SizedBox(height: 3),
                 Text(
-                  'Sélectionnez une commande pour voir sa progression.',
-                  style: TextStyle(color: Colors.white, fontSize: 12),
+                  pending
+                      ? 'Ces commandes existent déjà : le panier, lui, '
+                          'n’est pas encore validé.'
+                      : 'Retrouvez vos achats, leurs statuts et les produits '
+                          'à noter.',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ],
             ),
@@ -187,10 +283,17 @@ class _TrackingIntroCard extends StatelessWidget {
 }
 
 class _OrderTile extends StatelessWidget {
-  const _OrderTile({required this.order, required this.onTrack});
+  const _OrderTile({required this.order, required this.onTrack, this.onCancel});
 
   final Order order;
   final VoidCallback onTrack;
+  final VoidCallback? onCancel;
+
+  String _date(DateTime? d) {
+    if (d == null) return '';
+    final local = d.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -215,31 +318,52 @@ class _OrderTile extends StatelessWidget {
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  order.code,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Flexible(
+                  child: Text(
+                    order.code,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
-                _StatusBadge(order: order),
+                const SizedBox(width: 8),
+                Flexible(child: _StatusBadge(order: order)),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              order.items
-                  .map(
-                    (i) =>
-                        '${i.quantity}× ${i.productName}'
-                        '${i.sizeLabel != null ? ' (${i.sizeLabel})' : ''}'
-                        '${i.colorLabel != null ? ' — ${i.colorLabel}' : ''}',
-                  )
-                  .join(', '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+              _date(order.createdAt),
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
             const SizedBox(height: 8),
+            for (final item in order.items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  '${item.quantity} × ${item.productName} — '
+                  '${formatXof(item.unitPriceXof)} / unité '
+                  '(${formatXof(item.lineTotalXof)})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
+            if (order.company != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Transport : ${order.company!.name}'
+                  '${order.shippingFeeXof != null ? ' — ${formatXof(order.shippingFeeXof!)} (à régler au retrait)' : ''}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.orangeDark,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 if (step != null)
                   Text(
@@ -257,13 +381,26 @@ class _OrderTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: onTrack,
-                icon: const Icon(Icons.route_outlined, size: 18),
-                label: const Text('Suivre ma commande'),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onTrack,
+                    icon: const Icon(Icons.visibility_outlined, size: 18),
+                    label: const Text('Voir le détail'),
+                  ),
+                ),
+                if (onCancel != null) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: onCancel,
+                      icon: const Icon(Icons.cancel_outlined, size: 18),
+                      label: const Text('Annuler'),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -288,6 +425,9 @@ class _StatusBadge extends StatelessWidget {
       ),
       child: Text(
         trackingLabel(order.trackingStatus),
+        textAlign: TextAlign.center,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           color: Colors.white,
           fontSize: 11,

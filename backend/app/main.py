@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import (admin, app_config, app_update, auth, catalog, chat, notifications,
+from .api import (admin, app_config, app_update, auth, catalog, chat, notifications, payment_providers,
                   orders, payments, reviews, stock_robot, suppliers, transport,
                   uploads)
 from .bootstrap import bootstrap
@@ -98,6 +98,7 @@ app.include_router(transport.router, prefix=f"{prefix}/transport", tags=["transp
 app.include_router(catalog.router, prefix=f"{prefix}/catalog", tags=["catalogue"])
 app.include_router(orders.router, prefix=f"{prefix}/orders", tags=["commandes"])
 app.include_router(notifications.router, prefix=f"{prefix}/notifications", tags=["notifications"])
+app.include_router(payment_providers.router, prefix=f"{prefix}", tags=["payment-providers"])
 app.include_router(payments.router, prefix=f"{prefix}/payments", tags=["paiements"])
 app.include_router(reviews.router, prefix=f"{prefix}", tags=["avis"])
 app.include_router(uploads.router, prefix=f"{prefix}", tags=["médias"])

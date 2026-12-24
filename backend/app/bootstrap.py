@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .database import SessionLocal
 from .models import (Category, City, CompanyServesCity, PaymentConfig,
-                     TransportCompany, User)
+                     PaymentProviderConfig, TransportCompany, User)
 
 COMPANIES = {
     "UTB": {
@@ -199,6 +199,31 @@ def _migrate(db: Session) -> None:
     except Exception:
         db.rollback()
 
+    # Avis clients (2026-12-21) : colonnes publiques/modération. Additif,
+    # sans suppression ni réécriture d'avis existants.
+    review_cols = {c["name"] for c in inspect(db.get_bind()).get_columns("reviews")}
+    if "public_name" not in review_cols:
+        _add_column(db, "reviews", "public_name", "VARCHAR(80)")
+    if "verified_purchase" not in review_cols:
+        _add_column(db, "reviews", "verified_purchase", "BOOLEAN NOT NULL DEFAULT TRUE")
+    if "is_hidden" not in review_cols:
+        _add_column(db, "reviews", "is_hidden", "BOOLEAN NOT NULL DEFAULT FALSE")
+    if "hidden_reason" not in review_cols:
+        _add_column(db, "reviews", "hidden_reason", "TEXT")
+    # Rappel d'avis : le produit ciblé rend la notification actionnable.
+    notification_cols = {c["name"] for c in inspect(db.get_bind()).get_columns("notifications")}
+    if "product_id" not in notification_cols:
+        _add_column(db, "notifications", "product_id", "INTEGER REFERENCES products(id)")
+    try:
+        from .models import Review, User
+        for review in db.query(Review).filter(Review.public_name.is_(None)).all():
+            author = db.get(User, review.user_id)
+            if author is not None and author.full_name:
+                review.public_name = author.full_name.strip().split()[0][:80]
+        db.commit()
+    except Exception:
+        db.rollback()  # table reviews absente sur une installation très ancienne
+
     _migrate_stock(db, inspect(db.get_bind()))
 
 
@@ -352,6 +377,32 @@ def seed_chat_robot_config(db: Session) -> None:
         db.add(ChatRobotConfig(id=1, enabled=True, default_mode="robot"))
 
 
+def seed_payment_provider_configs(db: Session) -> None:
+    """Prépare les 4 opérateurs Mobile Money (désactivés, non opérationnels).
+
+    Aucune clé, aucun appel API, aucun paiement simulé. Activation possible
+    uniquement plus tard depuis l'administration, quand la config serveur
+    et les tests officiels seront validés.
+    """
+    defaults = [
+        ("wave", "Wave Money"),
+        ("orange_money", "Orange Money"),
+        ("moov_money", "Moov Money"),
+        ("mtn_mobile_money", "MTN Mobile Money"),
+    ]
+    for provider, display_name in defaults:
+        row = db.query(PaymentProviderConfig).filter(PaymentProviderConfig.provider == provider).first()
+        if row is None:
+            db.add(PaymentProviderConfig(
+                provider=provider,
+                display_name=display_name,
+                enabled=False,
+                mode="disabled",
+                is_configured=False,
+                note="Non opérationnel : configuration serveur et tests officiels requis.",
+            ))
+
+
 def bootstrap() -> None:
     db = SessionLocal()
     try:
@@ -362,6 +413,7 @@ def bootstrap() -> None:
         seed_payment_config(db)
         seed_robot_state(db)
         seed_chat_robot_config(db)
+        seed_payment_provider_configs(db)
         _normalize_stored_media_urls(db)
         backfill_order_tracking(db)
         backfill_subcategories(db)

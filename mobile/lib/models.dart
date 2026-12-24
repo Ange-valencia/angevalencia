@@ -108,6 +108,9 @@ class Product {
   final double? averageRating;
   final int reviewCount;
 
+  /// Nombre d'avis par note ("1".."5"), fourni par l'API (avis publics).
+  final Map<String, int> ratingDistribution;
+
   Product({
     required this.id,
     this.categoryId,
@@ -127,6 +130,7 @@ class Product {
     this.colors = const [],
     this.averageRating,
     this.reviewCount = 0,
+    this.ratingDistribution = const {},
   });
 
   int get priceEligible =>
@@ -195,6 +199,9 @@ class Product {
               ? (json['average_rating'] as num).toDouble()
               : null,
       reviewCount: json['review_count'] ?? 0,
+      ratingDistribution:
+          (json['rating_distribution'] as Map<String, dynamic>? ?? const {})
+              .map((key, value) => MapEntry(key, (value as num).toInt())),
     );
   }
 }
@@ -205,6 +212,7 @@ class ProductReview {
   final int rating;
   final String? comment;
   final String userName;
+  final bool verifiedPurchase;
   final DateTime? createdAt;
 
   ProductReview({
@@ -213,6 +221,7 @@ class ProductReview {
     required this.rating,
     this.comment,
     required this.userName,
+    this.verifiedPurchase = true,
     this.createdAt,
   });
 
@@ -222,10 +231,35 @@ class ProductReview {
     rating: json['rating'],
     comment: json['comment'],
     userName: json['user_name'] ?? 'Client AngeValencia',
+    verifiedPurchase: json['verified_purchase'] ?? true,
     createdAt:
         json['created_at'] != null
             ? DateTime.tryParse(json['created_at'])
             : null,
+  );
+}
+
+/// Synthèse publique des notes d'un produit (moyenne, nombre, répartition).
+class ReviewSummary {
+  final int productId;
+  final double? average;
+  final int count;
+  final Map<String, int> distribution;
+
+  ReviewSummary({
+    required this.productId,
+    this.average,
+    this.count = 0,
+    this.distribution = const {},
+  });
+
+  factory ReviewSummary.fromJson(Map<String, dynamic> json) => ReviewSummary(
+    productId: json['product_id'],
+    average:
+        json['average'] != null ? (json['average'] as num).toDouble() : null,
+    count: json['count'] ?? 0,
+    distribution: (json['distribution'] as Map<String, dynamic>? ?? const {})
+        .map((key, value) => MapEntry(key, (value as num).toInt())),
   );
 }
 
@@ -462,6 +496,8 @@ class AppNotification {
   final String title;
   final String? body;
   final bool isRead;
+  final int? productId;
+  final int? orderId;
   final DateTime? createdAt;
 
   AppNotification({
@@ -470,6 +506,8 @@ class AppNotification {
     required this.title,
     this.body,
     this.isRead = false,
+    this.productId,
+    this.orderId,
     this.createdAt,
   });
 
@@ -480,11 +518,15 @@ class AppNotification {
         title: json['title'],
         body: json['body'],
         isRead: json['is_read'] ?? false,
+        productId: json['product_id'],
+        orderId: json['order_id'],
         createdAt:
             json['created_at'] != null
                 ? DateTime.tryParse(json['created_at'])
                 : null,
       );
+
+  bool get isReviewReminder => type == 'review_reminder';
 }
 
 /// Libellés et ordre des étapes de suivi (alignés sur le backend).

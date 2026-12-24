@@ -206,6 +206,11 @@ class Review(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     rating: Mapped[int] = mapped_column(Integer)  # 1..5
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Snapshot public choisi par le client (ne jamais exposer les coordonnées).
+    public_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    verified_purchase: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    hidden_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     product: Mapped[Product] = relationship()
     user: Mapped[User] = relationship()
@@ -395,7 +400,9 @@ class Notification(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
-    type: Mapped[str] = mapped_column(String(40))  # order_status|payment|...
+    # Produit concerné pour les rappels d'avis (nullable : notifications générales).
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    type: Mapped[str] = mapped_column(String(40))  # order_status|payment|review_reminder|...
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -987,3 +994,24 @@ class SupplierReceipt(Base, TimestampMixin):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     lead_time_days_actual: Mapped[int | None] = mapped_column(Integer, nullable=True)  # délai constaté
     stock_movement_id: Mapped[int | None] = mapped_column(ForeignKey("stock_movements.id"), nullable=True)
+
+
+class PaymentProviderConfig(Base, TimestampMixin):
+    """Configuration administrative des fournisseurs Mobile Money.
+
+    IMPORTANT:
+    - Aucun secret API ne doit être stocké ici en clair.
+    - Les clés/secret sont lus côté serveur (variables d'environnement / coffre).
+    - Un fournisseur n'est opérationnel que si configuré serveur + tests officiels
+      validés + activation admin explicite.
+    """
+    __tablename__ = "payment_provider_configs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(80))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    mode: Mapped[str] = mapped_column(String(20), default="disabled", server_default="disabled")  # disabled|sandbox|live
+    is_configured: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
