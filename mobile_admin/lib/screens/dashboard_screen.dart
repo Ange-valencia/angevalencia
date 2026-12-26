@@ -13,6 +13,7 @@ import 'clients_screen.dart';
 import 'orders_screen.dart';
 import 'payment_settings_screen.dart';
 import 'products_screen.dart';
+import 'ads_screen.dart';
 import 'reviews_screen.dart';
 import 'stock_robot_screen.dart';
 import 'suppliers_screen.dart';
@@ -131,6 +132,16 @@ class DashboardScreen extends StatelessWidget {
                 onTap:
                     () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const ReviewsScreen()),
+                    ),
+              ),
+              _Tile(
+                icon: Icons.campaign_outlined,
+                label: 'Publicités & partenaires',
+                subtitle: 'Bannières, dates & performances',
+                color: const Color(0xFFC2185B),
+                onTap:
+                    () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const AdsScreen()),
                     ),
               ),
               _Tile(

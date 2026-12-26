@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import 'rating_stars.dart';
 
 class ProductCard extends StatelessWidget {
   const ProductCard({
@@ -57,16 +58,23 @@ class ProductCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Description courte (2 lignes max, tronquée proprement).
                       Text(
-                        product.name,
+                        product.cardDescription,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: compact ? 12 : 14,
-                          height: 1.22,
-                          fontWeight: FontWeight.w600,
+                          fontSize: compact ? 10.5 : 12,
+                          height: 1.25,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary,
                         ),
+                      ),
+                      SizedBox(height: compact ? 3 : 5),
+                      _RatingLine(
+                        average: product.averageRating,
+                        count: product.reviewCount,
+                        compact: compact,
                       ),
                       const Spacer(),
                       if (product.hasDiscount) ...[
@@ -94,22 +102,8 @@ class ProductCard extends StatelessWidget {
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: compact ? 8 : 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          'Achetez',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: compact ? 12 : 13,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.2,
-                            color: AppColors.orangeDark,
-                          ),
-                        ),
-                      ),
+                      SizedBox(height: compact ? 7 : 9),
+                      _AchetezButton(compact: compact),
                     ],
                   ),
                 ),
@@ -238,6 +232,86 @@ class _ImageFallback extends StatelessWidget {
           Icons.shopping_bag_outlined,
           size: 23,
           color: AppColors.orangeDark,
+        ),
+      ),
+    );
+  }
+}
+
+/// Note moyenne et nombre d'avis, dans le style des fiches e-commerce.
+class _RatingLine extends StatelessWidget {
+  const _RatingLine({
+    required this.average,
+    required this.count,
+    required this.compact,
+  });
+
+  final double? average;
+  final int count;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final rating = average ?? 0;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RatingStars(rating: rating, size: compact ? 10 : 12),
+          SizedBox(width: compact ? 3 : 4),
+          Text(
+            count > 0
+                ? '${rating.toStringAsFixed(1)} ($count)'
+                : '($count avis)',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: compact ? 9.5 : 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bouton « Achetez » orange à texte blanc, sans icône ni flèche.
+/// Le tap est géré par l'InkWell de la carte (ouverture de la fiche produit).
+class _AchetezButton extends StatelessWidget {
+  const _AchetezButton({required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: compact ? 32 : 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.orange,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.orange.withValues(alpha: 0.22),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Text(
+        'Achetez',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: compact ? 12 : 13,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.3,
+          color: Colors.white,
         ),
       ),
     );

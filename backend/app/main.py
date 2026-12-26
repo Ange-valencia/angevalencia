@@ -4,9 +4,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import (admin, app_config, app_update, auth, catalog, chat, notifications, payment_providers,
-                  orders, payments, reviews, stock_robot, suppliers, transport,
-                  uploads)
+from .api import (admin, ads, app_config, app_update, auth, catalog, chat, notifications,
+                  payment_providers, orders, payments, reviews, stock_robot, suppliers,
+                  transport, uploads)
 from .bootstrap import bootstrap
 from .config import settings
 from .database import Base, engine
@@ -101,6 +101,7 @@ app.include_router(notifications.router, prefix=f"{prefix}/notifications", tags=
 app.include_router(payment_providers.router, prefix=f"{prefix}", tags=["payment-providers"])
 app.include_router(payments.router, prefix=f"{prefix}/payments", tags=["paiements"])
 app.include_router(reviews.router, prefix=f"{prefix}", tags=["avis"])
+app.include_router(ads.router, prefix=f"{prefix}", tags=["publicites"])
 app.include_router(uploads.router, prefix=f"{prefix}", tags=["médias"])
 app.include_router(admin.router, prefix=f"{prefix}/admin", tags=["administration"])
 app.include_router(app_update.router, prefix=f"{prefix}", tags=["app-update"])

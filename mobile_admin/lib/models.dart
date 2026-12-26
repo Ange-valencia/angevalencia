@@ -806,3 +806,184 @@ const reviewRatingLabels = <int, String>{
 };
 
 String reviewRatingLabel(int rating) => reviewRatingLabels[rating] ?? '';
+
+/// Partenaire commercial (gestion des publicités).
+class AdPartner {
+  final int id;
+  final String name;
+  final String? contactName;
+  final String? contactPhone;
+  final String? contactEmail;
+  final String? website;
+  final String? logoUrl;
+  final String? notes;
+  final bool isActive;
+
+  AdPartner({
+    required this.id,
+    required this.name,
+    this.contactName,
+    this.contactPhone,
+    this.contactEmail,
+    this.website,
+    this.logoUrl,
+    this.notes,
+    this.isActive = true,
+  });
+
+  factory AdPartner.fromJson(Map<String, dynamic> json) => AdPartner(
+        id: json['id'],
+        name: (json['name'] ?? '').toString(),
+        contactName: json['contact_name']?.toString(),
+        contactPhone: json['contact_phone']?.toString(),
+        contactEmail: json['contact_email']?.toString(),
+        website: json['website']?.toString(),
+        logoUrl: json['logo_url']?.toString(),
+        notes: json['notes']?.toString(),
+        isActive: json['is_active'] ?? true,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'contact_name': contactName,
+        'contact_phone': contactPhone,
+        'contact_email': contactEmail,
+        'website': website,
+        'logo_url': logoUrl,
+        'notes': notes,
+        'is_active': isActive,
+      };
+}
+
+/// Compteurs réels d'une publicité.
+class AdStats {
+  final int views;
+  final int clicks;
+  final double ctr;
+
+  const AdStats({this.views = 0, this.clicks = 0, this.ctr = 0});
+
+  factory AdStats.fromJson(Map<String, dynamic> json) => AdStats(
+        views: (json['views'] ?? 0) as int,
+        clicks: (json['clicks'] ?? 0) as int,
+        ctr: ((json['ctr'] ?? 0) as num).toDouble(),
+      );
+}
+
+/// Campagne publicitaire avec sa fenêtre de diffusion et ses performances.
+class AdCampaign {
+  final int id;
+  final int partnerId;
+  final String partnerName;
+  final bool partnerIsActive;
+  final String title;
+  final String? subtitle;
+  final String imageUrl;
+  final String ctaLabel;
+  final String targetType;
+  final int? targetProductId;
+  final String? targetUrl;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final bool isActive;
+  final int sortOrder;
+  final AdStats stats;
+
+  AdCampaign({
+    required this.id,
+    required this.partnerId,
+    required this.partnerName,
+    this.partnerIsActive = true,
+    required this.title,
+    this.subtitle,
+    required this.imageUrl,
+    this.ctaLabel = 'Voir l’offre',
+    this.targetType = 'none',
+    this.targetProductId,
+    this.targetUrl,
+    this.startsAt,
+    this.endsAt,
+    this.isActive = true,
+    this.sortOrder = 0,
+    this.stats = const AdStats(),
+  });
+
+  factory AdCampaign.fromJson(Map<String, dynamic> json) => AdCampaign(
+        id: json['id'],
+        partnerId: json['partner_id'],
+        partnerName: (json['partner_name'] ?? 'Partenaire').toString(),
+        partnerIsActive: json['partner_is_active'] ?? true,
+        title: (json['title'] ?? '').toString(),
+        subtitle: json['subtitle']?.toString(),
+        imageUrl: (json['image_url'] ?? '').toString(),
+        ctaLabel: (json['cta_label'] ?? 'Voir l’offre').toString(),
+        targetType: (json['target_type'] ?? 'none').toString(),
+        targetProductId: json['target_product_id'],
+        targetUrl: json['target_url']?.toString(),
+        startsAt: json['starts_at'] != null
+            ? DateTime.tryParse(json['starts_at'])
+            : null,
+        endsAt: json['ends_at'] != null ? DateTime.tryParse(json['ends_at']) : null,
+        isActive: json['is_active'] ?? true,
+        sortOrder: json['sort_order'] ?? 0,
+        stats: json['stats'] is Map<String, dynamic>
+            ? AdStats.fromJson(json['stats'] as Map<String, dynamic>)
+            : const AdStats(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'partner_id': partnerId,
+        'title': title,
+        'subtitle': subtitle,
+        'image_url': imageUrl,
+        'cta_label': ctaLabel,
+        'target_type': targetType,
+        'target_product_id': targetProductId,
+        'target_url': targetUrl,
+        'starts_at': startsAt?.toIso8601String(),
+        'ends_at': endsAt?.toIso8601String(),
+        'is_active': isActive,
+        'sort_order': sortOrder,
+      };
+}
+
+/// Payload complet de `GET /api/admin/ads`.
+class AdsBoard {
+  final List<AdCampaign> ads;
+  final List<AdPartner> partners;
+  final int totalCampaigns;
+  final int activeCampaigns;
+  final int totalPartners;
+  final int totalViews;
+  final int totalClicks;
+  final double ctr;
+
+  AdsBoard({
+    required this.ads,
+    required this.partners,
+    this.totalCampaigns = 0,
+    this.activeCampaigns = 0,
+    this.totalPartners = 0,
+    this.totalViews = 0,
+    this.totalClicks = 0,
+    this.ctr = 0,
+  });
+
+  factory AdsBoard.fromJson(Map<String, dynamic> json) {
+    final totals = (json['totals'] as Map<String, dynamic>? ?? const {});
+    return AdsBoard(
+      ads: ((json['ads'] ?? []) as List)
+          .map((a) => AdCampaign.fromJson(a as Map<String, dynamic>))
+          .toList(),
+      partners: ((json['partners'] ?? []) as List)
+          .map((p) => AdPartner.fromJson(p as Map<String, dynamic>))
+          .toList(),
+      totalCampaigns: totals['campaigns'] ?? 0,
+      activeCampaigns: totals['active'] ?? 0,
+      totalPartners: totals['partners'] ?? 0,
+      totalViews: totals['views'] ?? 0,
+      totalClicks: totals['clicks'] ?? 0,
+      ctr: ((totals['ctr'] ?? 0) as num).toDouble(),
+    );
+  }
+}

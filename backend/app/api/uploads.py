@@ -114,9 +114,29 @@ def absolutize_media_url(url: str | None, request: Request | None = None,
     return f"{base}{rel}" if base else rel
 
 
+def short_product_description(description: str | None, fallback: str = "") -> str | None:
+    """Extrait une description courte et pertinente pour une carte produit.
+
+    Coupe proprement à la première phrase (ou à ~130 caractères sur un mot
+    entier), sans jamais inventé de contenu. Renvoie None si aucune description
+    exploitable : le client retombe alors sur le nom du produit.
+    """
+    import re
+    text = re.sub(r"\s+", " ", (description or "").replace("\r", " ").replace("\n", " ")).strip()
+    if not text:
+        return None
+    first = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    candidate = first or text
+    if len(candidate) <= 130:
+        return candidate
+    cut = candidate[:130].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or candidate[:130]).rstrip(" ,;:-") + "…"
+
+
 def product_out_with_media(product, request: Request | None = None) -> ProductOut:
     """ProductOut avec URLs images reconstruites (https public + miniature)."""
     out = ProductOut.model_validate(product)
+    out.short_description = short_product_description(out.description)
     for image in out.images:
         mid = media_id_of(image.url)
         image.media_id = mid

@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/catalog_seed.dart';
+import '../core/external_links.dart';
 import '../core/responsive.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/brand_mark.dart';
+import '../widgets/partner_ads_carousel.dart';
 import '../widgets/product_card.dart';
 import 'notifications_screen.dart';
 import 'product_detail_screen.dart';
@@ -27,6 +29,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<Category> _categories = const [];
   List<Product> _products = const [];
   List<Product> _gridProducts = const [];
+  List<AdCampaign> _ads = const [];
   bool _loading = true;
   String? _error;
   Timer? _refreshTimer;
@@ -93,10 +96,19 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           (await api.get('/catalog/products') as List)
               .map((p) => Product.fromJson(p))
               .toList();
+      // Publicités partenaires : best-effort, une erreur ne bloque jamais le catalogue.
+      List<AdCampaign> ads = const [];
+      try {
+        ads =
+            (await api.get('/ads/active', auth: false) as List)
+                .map((a) => AdCampaign.fromJson(a as Map<String, dynamic>))
+                .toList();
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _categories = categories;
         _products = products;
+        _ads = ads;
         // La grille de la page d'accueil est mélangée aléatoirement à chaque
         // ouverture de l'application : la graine est régénérée à chaque retour
         // au premier plan (CatalogSeed.rotate), puis utilisée ici pour déterminer
@@ -115,6 +127,35 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _loading = false;
         });
       }
+    }
+  }
+
+  /// Ouvre la cible d'une publicité partenaire (produit ou lien externe).
+  Future<void> _openAd(AdCampaign ad) async {
+    if (ad.targetType == 'product' && ad.targetProductId != null) {
+      try {
+        final json = await context.read<ApiClient>().get(
+              '/catalog/products/${ad.targetProductId}',
+            ) as Map<String, dynamic>;
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ProductDetailScreen(product: Product.fromJson(json)),
+          ),
+        );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$e')));
+        }
+      }
+      return;
+    }
+    if (ad.targetType == 'url' &&
+        ad.targetUrl != null &&
+        ad.targetUrl!.startsWith('http')) {
+      await openExternal(ad.targetUrl!);
     }
   }
 
@@ -179,6 +220,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                 ),
+                PartnerAdsCarousel(ads: _ads, onOpen: _openAd),
                 _FlashSection(products: _products),
                 const _SectionTitle(
                   'À découvrir',

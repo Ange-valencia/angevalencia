@@ -1015,3 +1015,66 @@ class PaymentProviderConfig(Base, TimestampMixin):
     is_configured: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# ---------------------------------------------------------------- publicité partenaires
+class Partner(Base, TimestampMixin):
+    """Partenaire commercial pouvant diffuser des publicités sur l'accueil."""
+    __tablename__ = "partners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    contact_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    website: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+
+    campaigns: Mapped[list["AdCampaign"]] = relationship(back_populates="partner")
+
+
+class AdCampaign(Base, TimestampMixin):
+    """Emplacement publicitaire diffusé sur la page d'accueil cliente.
+
+    Visibilité contrôlée par `is_active` + fenêtre `[starts_at, ends_at]`
+    + partenaire actif. Aucune diffusion automatique non autorisée.
+    """
+    __tablename__ = "ad_campaigns"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_id: Mapped[int] = mapped_column(ForeignKey("partners.id"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    subtitle: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    image_url: Mapped[str] = mapped_column(Text)
+    cta_label: Mapped[str] = mapped_column(String(60), default="Voir l'offre", server_default="Voir l'offre")
+    target_type: Mapped[str] = mapped_column(String(20), default="none", server_default="none")  # none|product|url
+    target_product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    target_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    partner: Mapped[Partner] = relationship(back_populates="campaigns")
+    events: Mapped[list["AdEvent"]] = relationship(
+        back_populates="campaign", cascade="all, delete-orphan")
+
+
+class AdEvent(Base):
+    """Statistiques de visibilité et de clics (dédupliqués par visiteur/jour)."""
+    __tablename__ = "ad_events"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "event_type", "visitor_key", "event_date",
+                         name="uq_ad_event_dedupe"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("ad_campaigns.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(12), index=True)  # view|click
+    visitor_key: Mapped[str] = mapped_column(String(80), default="anonymous", server_default="anonymous")
+    event_date: Mapped[str] = mapped_column(String(10))  # AAAA-MM-JJ (UTC)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    campaign: Mapped[AdCampaign] = relationship(back_populates="events")

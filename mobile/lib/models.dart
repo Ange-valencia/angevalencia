@@ -92,6 +92,7 @@ class Product {
   final String? subcategory;
   final String name;
   final String? description;
+  final String? shortDescription;
   final int priceXof;
   final String deliveryDelayText;
   final bool isFlashOffer;
@@ -117,6 +118,7 @@ class Product {
     this.subcategory,
     required this.name,
     this.description,
+    this.shortDescription,
     required this.priceXof,
     this.deliveryDelayText = 'À confirmer',
     this.isFlashOffer = false,
@@ -139,6 +141,20 @@ class Product {
           : (hasPromo ? promoPriceXof! : priceXof);
 
   int get discount => flashDiscountPct ?? 0;
+
+  /// Description courte affichée sur les cartes de l'accueil.
+  ///
+  /// Utilise `short_description` du serveur ; à défaut, extrait proprement la
+  /// première phrase de `description` ; retombe sur le nom si aucune
+  /// description n'est renseignée.
+  String get cardDescription {
+    final raw = (shortDescription ?? description ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (raw.isEmpty) return name;
+    final first = RegExp(r'^[^.!?]{1,140}[.!?]?').firstMatch(raw)?.group(0)?.trim() ?? raw;
+    if (first.length <= 120) return first;
+    final cut = first.substring(0, 120);
+    return '${cut.replaceFirst(RegExp(r'\s+\S*$'), '').trimRight()}…';
+  }
 
   bool get hasPromo =>
       promoPriceXof != null && promoPriceXof! > 0 && promoPriceXof! < priceXof;
@@ -174,6 +190,7 @@ class Product {
       subcategory: json['subcategory'],
       name: json['name'],
       description: json['description'],
+      shortDescription: json['short_description'],
       priceXof: json['price_xof'],
       deliveryDelayText: json['delivery_delay_text'] ?? 'À confirmer',
       isFlashOffer: json['is_flash_offer'] ?? false,
@@ -754,3 +771,77 @@ String chatModeLabel(String effectiveMode) => switch (effectiveMode) {
   'assistance' => 'Assistant + équipe',
   _ => 'Équipe AngeValencia',
 };
+
+/// Statistiques réelles d'une campagne publicitaire (visibilités / clics).
+class AdStats {
+  final int views;
+  final int clicks;
+  final double ctr;
+
+  const AdStats({this.views = 0, this.clicks = 0, this.ctr = 0});
+
+  factory AdStats.fromJson(Map<String, dynamic> json) => AdStats(
+        views: (json['views'] ?? 0) as int,
+        clicks: (json['clicks'] ?? 0) as int,
+        ctr: ((json['ctr'] ?? 0) as num).toDouble(),
+      );
+}
+
+/// Campagne publicitaire d'un partenaire, diffusée sur l'accueil client.
+class AdCampaign {
+  final int id;
+  final int partnerId;
+  final String partnerName;
+  final bool partnerIsActive;
+  final String title;
+  final String? subtitle;
+  final String imageUrl;
+  final String? partnerLogoUrl;
+  final String ctaLabel;
+  final String targetType;
+  final int? targetProductId;
+  final String? targetUrl;
+  final AdStats stats;
+
+  AdCampaign({
+    required this.id,
+    required this.partnerId,
+    required this.partnerName,
+    this.partnerIsActive = true,
+    required this.title,
+    this.subtitle,
+    required this.imageUrl,
+    this.partnerLogoUrl,
+    this.ctaLabel = 'Voir l’offre',
+    this.targetType = 'none',
+    this.targetProductId,
+    this.targetUrl,
+    this.stats = const AdStats(),
+  });
+
+  factory AdCampaign.fromJson(Map<String, dynamic> json) {
+    final image = (json['image_url'] ?? '').toString();
+    final logo = json['partner_logo_url']?.toString();
+    return AdCampaign(
+      id: json['id'],
+      partnerId: json['partner_id'],
+      partnerName: (json['partner_name'] ?? 'Partenaire').toString(),
+      partnerIsActive: json['partner_is_active'] ?? true,
+      title: (json['title'] ?? '').toString(),
+      subtitle: json['subtitle']?.toString(),
+      imageUrl: ApiClient.resolveMediaUrl(image, ApiClient.baseUrl),
+      partnerLogoUrl:
+          logo == null || logo.isEmpty
+              ? null
+              : ApiClient.resolveMediaUrl(logo, ApiClient.baseUrl),
+      ctaLabel: (json['cta_label'] ?? 'Voir l’offre').toString(),
+      targetType: (json['target_type'] ?? 'none').toString(),
+      targetProductId: json['target_product_id'],
+      targetUrl: json['target_url']?.toString(),
+      stats:
+          json['stats'] is Map<String, dynamic>
+              ? AdStats.fromJson(json['stats'] as Map<String, dynamic>)
+              : const AdStats(),
+    );
+  }
+}

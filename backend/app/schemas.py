@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -194,6 +195,8 @@ class ProductOut(BaseModel):
     subcategory: str | None = None
     name: str
     description: str | None = None
+    # Description courte (1 à 2 phrases) pour les cartes produits de l'accueil.
+    short_description: str | None = None
     price_xof: int
     promo_price_xof: int | None = None
     delivery_delay_text: str
@@ -507,3 +510,58 @@ class AdminProfileUpdateIn(BaseModel):
 
 class ProductSizeIn(BaseModel):
     size_label: str = Field(min_length=1, max_length=20)
+
+
+# ---------------------------------------------------------------- publicité partenaires
+class PartnerIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    contact_name: str | None = Field(default=None, max_length=120)
+    contact_phone: str | None = Field(default=None, max_length=50)
+    contact_email: str | None = Field(default=None, max_length=180)
+    website: str | None = Field(default=None, max_length=300)
+    logo_url: str | None = None
+    notes: str | None = None
+    is_active: bool = True
+
+
+class PartnerOut(PartnerIn):
+    id: int
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AdCampaignIn(BaseModel):
+    partner_id: int
+    title: str = Field(min_length=2, max_length=160)
+    subtitle: str | None = Field(default=None, max_length=240)
+    image_url: str = Field(min_length=1, max_length=1000)
+    cta_label: str = Field(default="Voir l'offre", min_length=1, max_length=60)
+    target_type: Literal["none", "product", "url"] = "none"
+    target_product_id: int | None = None
+    target_url: str | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    is_active: bool = True
+    sort_order: int = 0
+
+
+class AdStatsOut(BaseModel):
+    views: int = 0
+    clicks: int = 0
+    ctr: float = 0.0
+
+
+class AdOut(AdCampaignIn):
+    id: int
+    partner_name: str = ""
+    partner_is_active: bool = True
+    partner_logo_url: str | None = None
+    created_at: datetime | None = None
+    stats: AdStatsOut = AdStatsOut()
+
+    model_config = {"from_attributes": True}
+
+
+class AdEventIn(BaseModel):
+    visitor_key: str | None = Field(default=None, max_length=80)
