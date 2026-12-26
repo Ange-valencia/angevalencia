@@ -5,6 +5,7 @@ BREVO_API_KEY (fichier .env du serveur, non versionné). Elle n'est jamais
 journalisée, renvoyée par l'API, ni incluse dans un APK.
 """
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -17,6 +18,11 @@ class MailerError(RuntimeError):
 
 def is_configured() -> bool:
     return bool(settings.brevo_api_key and settings.brevo_sender_email)
+
+
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    """Force IPv4 (contournement blocage TLS IPv6 vers api.brevo.com)."""
+    return socket._orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
 
 
 def send_email(to: str, subject: str, text: str) -> None:
@@ -43,6 +49,10 @@ def send_email(to: str, subject: str, text: str) -> None:
         },
     )
 
+    # Force IPv4 uniquement pendant l'appel (évite blocage TLS IPv6).
+    if not hasattr(socket, "_orig_getaddrinfo"):
+        socket._orig_getaddrinfo = socket.getaddrinfo
+    socket.getaddrinfo = _ipv4_getaddrinfo
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             response.read()
@@ -54,3 +64,5 @@ def send_email(to: str, subject: str, text: str) -> None:
             f"Brevo a refusé l'envoi (HTTP {exc.code}): {detail}") from None
     except Exception as exc:
         raise MailerError(f"Échec de l'envoi Brevo: {exc}") from None
+    finally:
+        socket.getaddrinfo = socket._orig_getaddrinfo
