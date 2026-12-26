@@ -94,31 +94,7 @@ class ProductCard extends StatelessWidget {
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      if (!compact) ...[
-                        const SizedBox(height: 5),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 13,
-                              color: AppColors.textMuted,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Disponible en Côte d\'Ivoire',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      SizedBox(height: compact ? 7 : 10),
+                      SizedBox(height: compact ? 8 : 12),
                       SizedBox(
                         width: double.infinity,
                         child: Text(
@@ -127,8 +103,9 @@ class ProductCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: compact ? 11 : 12,
+                            fontSize: compact ? 12 : 13,
                             fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
                             color: AppColors.orangeDark,
                           ),
                         ),
